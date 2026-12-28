@@ -4,6 +4,9 @@
 #include <filesystem>
 #include <fstream>
 #include <chrono>
+#if defined(_WIN32)
+#include <spdlog/spdlog.h> // THB_V9_SPDLOG
+#endif
 
 #include <ship/resource/ResourceManager.h>
 #include <fast/Fast3dWindow.h>
@@ -1036,6 +1039,12 @@ extern "C" void DeinitOTR() {
     OTRGlobals::Instance->context = nullptr;
     Ship::Context::DestroyInstance();
     delete AudioCollection::Instance;
+
+#if defined(_WIN32)
+    // THB_V9_SPDLOG: Context released its own pool. Stop the global pool
+    // while worker threads can still run, before Windows detaches DLLs.
+    spdlog::shutdown();
+#endif
 }
 
 #ifdef _WIN32
