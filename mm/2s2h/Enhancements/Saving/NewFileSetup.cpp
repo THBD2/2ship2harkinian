@@ -24,6 +24,9 @@ extern "C" {
 #include "2s2h_assets.h"
 
 extern FileSelectState* gFileSelectState;
+int ThbVi_Enabled(void);
+bool ResourceMgr_IsAltAssetsEnabled();
+uint8_t ResourceMgr_FileExists(const char* resName);
 }
 
 #define CVAR_NAME "gEnhancements.Saving.NewFileSetup"
@@ -491,7 +494,14 @@ extern "C" void FileSelect_DrawNewFileSetup(GameState* thisx) {
     DrawArrows(fileSelect, presetY);
 
     // Inherits the primitive SetValueColor set for this row, which is what tints the arrows too
-    DrawText(fileSelect, sPresetDisplay.c_str(), SETUP_CYCLER_CENTER_X - (sPresetDisplayWidth / 2), presetY - 1);
+    // THB_PRESET_NONE_V10_2: reuse the 48x16 IA8 "Khong" label only when the THB mods are available.
+    if (sPresetIndex == 0 && sPresetDisplay == "None" && ThbVi_Enabled() && ResourceMgr_IsAltAssetsEnabled() &&
+        ResourceMgr_FileExists("alt/textures/icon_item_static/gPauseNoENGTex")) {
+        static const SetupLabel noneLabel = { gPauseNoENGTex, 48, 6, 2, 36 };
+        DrawLabel(fileSelect, &noneLabel, SETUP_CYCLER_CENTER_X - (noneLabel.inkWidth / 2), presetY - 1);
+    } else {
+        DrawText(fileSelect, sPresetDisplay.c_str(), SETUP_CYCLER_CENTER_X - (sPresetDisplayWidth / 2), presetY - 1);
+    }
 
     gDPPipeSync(POLY_OPA_DISP++);
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIDECALA, G_CC_MODULATEIDECALA);
