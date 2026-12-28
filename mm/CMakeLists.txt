@@ -467,7 +467,6 @@ SKIP_PRECOMPILE_HEADERS ON
 ################################################################################
 # Precompiled Headers
 ################################################################################
-# THB V7: direct includes replace THB V6 forced headers.
 target_precompile_headers(${PROJECT_NAME} PRIVATE
     "$<$<COMPILE_LANGUAGE:CXX>:<libultraship/bridge/consolevariablebridge.h$<ANGLE-R>>"
     "$<$<COMPILE_LANGUAGE:CXX>:<ship/Context.h$<ANGLE-R>>"
@@ -543,16 +542,8 @@ add_dependencies(${PROJECT_NAME}
 endif()
 
 if(MINGW)
-    # main.c defines a standard main() for GCC.
-    target_compile_definitions(${PROJECT_NAME} PRIVATE SDL_MAIN_HANDLED)
-    find_package(glfw3 CONFIG REQUIRED)
-    find_package(SDL2 CONFIG REQUIRED)
-    pkg_check_modules(THB_AUDIO REQUIRED IMPORTED_TARGET
-        vorbisfile vorbisenc vorbis opusfile opus ogg)
-    set(ADDITIONAL_LIBRARY_DEPENDENCIES
-        libultraship ZAPDLib SDL2::SDL2 glfw PkgConfig::THB_AUDIO
-        glu32 opengl32 winmm imm32 version setupapi ws2_32 shell32
-        ole32 oleaut32 uuid comdlg32 gdi32 user32 advapi32)
+    include("${CMAKE_CURRENT_LIST_DIR}/../CMake/ThbMinGW.cmake")
+    thb_mingw_dependencies(${PROJECT_NAME})
 elseif (CMAKE_SYSTEM_NAME STREQUAL "Windows")
     find_package(glfw3 REQUIRED)
 
@@ -637,10 +628,10 @@ INSTALL(TARGETS 2ship DESTINATION . COMPONENT 2s2h)
 endif()
 
 if ("${CMAKE_SYSTEM_NAME}" STREQUAL "Windows")
-if(MSVC)
-    INSTALL(FILES $<TARGET_PDB_FILE:2ship> DESTINATION ./debug COMPONENT 2s2h)
-endif()
-INSTALL(FILES ${CMAKE_BINARY_DIR}/mm/2ship.o2r DESTINATION . COMPONENT 2s2h)
+    if(MSVC)
+        INSTALL(FILES $<TARGET_PDB_FILE:2ship> DESTINATION ./debug COMPONENT 2s2h)
+    endif()
+    INSTALL(FILES ${CMAKE_BINARY_DIR}/mm/2ship.o2r DESTINATION . COMPONENT 2s2h)
 endif()
 
 find_program(CURL NAMES curl DOC "Path to the curl program.  Used to download files.")
@@ -655,36 +646,8 @@ elseif(NOT "${CMAKE_SYSTEM_NAME}" MATCHES "NintendoSwitch|CafeOS")
 INSTALL(FILES ${CMAKE_BINARY_DIR}/gamecontrollerdb.txt DESTINATION . COMPONENT 2s2h)
 endif()
 
-# THB V8: the Windows imports must follow the static ImGui and libultraship archives.
 if(MINGW)
-    include(CheckCSourceCompiles)
-    include(CMakePushCheckState)
-    cmake_push_check_state(RESET)
-    set(CMAKE_REQUIRED_LIBRARIES ksuser ksguid)
-    check_c_source_compiles([=[
-        #include <guiddef.h>
-        extern const GUID KSDATAFORMAT_SUBTYPE_PCM;
-        int main(void) { return (int)KSDATAFORMAT_SUBTYPE_PCM.Data1; }
-    ]=] THB_V8_HAS_PCM_GUID)
-    cmake_pop_check_state()
-
-    # This variable is local to the game directory. CMake places it last on the link line.
-    string(APPEND CMAKE_CXX_STANDARD_LIBRARIES " -ldbghelp -ld3dcompiler -ldwmapi")
-    if(THB_V8_HAS_PCM_GUID)
-        string(APPEND CMAKE_CXX_STANDARD_LIBRARIES " -lksuser -lksguid")
-        message(STATUS "THB V8: using MinGW PCM GUID")
-    else()
-        # Some MinGW archives omit the WAVE_FORMAT_PCM subtype. Define only that GUID.
-        set(thb_pcm_file "${CMAKE_CURRENT_BINARY_DIR}/thb_v8_pcm_guid.c")
-        file(CONFIGURE OUTPUT "${thb_pcm_file}" CONTENT [=[
-#include <guiddef.h>
-const GUID KSDATAFORMAT_SUBTYPE_PCM = {
-    0x00000001, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}
-};
-]=] @ONLY)
-        target_sources(2ship PRIVATE "${thb_pcm_file}")
-        message(STATUS "THB V8: using local PCM GUID")
-    endif()
+    thb_mingw_windows_imports(2ship)
 endif()
 
 if(CMAKE_SYSTEM_NAME MATCHES "NintendoSwitch|CafeOS")

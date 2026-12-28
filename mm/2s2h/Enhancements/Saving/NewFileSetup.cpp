@@ -494,7 +494,7 @@ extern "C" void FileSelect_DrawNewFileSetup(GameState* thisx) {
     DrawArrows(fileSelect, presetY);
 
     // Inherits the primitive SetValueColor set for this row, which is what tints the arrows too
-    // THB_PRESET_NONE_V10_2: reuse the 48x16 IA8 "Khong" label only when the THB mods are available.
+    // Reuse the 48x16 IA8 "Khong" label only when the THB mods are available.
     if (sPresetIndex == 0 && sPresetDisplay == "None" && ThbVi_Enabled() && ResourceMgr_IsAltAssetsEnabled() &&
         ResourceMgr_FileExists("alt/textures/icon_item_static/gPauseNoENGTex")) {
         static const SetupLabel noneLabel = { gPauseNoENGTex, 48, 6, 2, 36 };

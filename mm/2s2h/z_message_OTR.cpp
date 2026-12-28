@@ -5,48 +5,12 @@
 #include "2s2h/resource/type/TextMM.h"
 #include <message_data_static.h>
 
-#include <ship/resource/archive/Archive.h>
+#include "Localization/Vietnamese/TextResources.h"
 #include <cstdio>
 #include <cstring>
-#include <unordered_map>
 
-// Use separate resource names. A vanilla executable never sees THB escape bytes.
 namespace {
 bool thbActive = false;
-using ThbText = std::unordered_map<uint16_t, std::string>;
-
-ThbText ThbRead(const char* key, bool staff) {
-    ThbText rows;
-    auto manager = Ship::Context::GetRawInstance()->GetResourceManager();
-    if (!manager->GetArchiveManager()->HasFile(key)) {
-        return rows;
-    }
-    auto text = std::static_pointer_cast<SOH::TextMM>(manager->LoadResource(key));
-    if (!text) {
-        return rows;
-    }
-    for (const auto& e : text->messages) {
-        if (e.msg.empty() || e.id >= 0xFFFC || e.msg.size() > (staff ? 1280U : 1269U) ||
-            static_cast<unsigned char>(e.msg.back()) != (staff ? 0x02 : 0xBF) ||
-            !rows.emplace(e.id, e.msg).second) {
-            std::fprintf(stderr, "[THB] Rejected %s at %04X\n", key, static_cast<unsigned>(e.id));
-            return {};
-        }
-    }
-    return rows;
-}
-
-bool ThbHasFont() {
-    auto archive = Ship::Context::GetRawInstance()->GetResourceManager()->GetArchiveManager();
-    char key[32];
-    for (int i = 0; i < 108; ++i) {
-        std::snprintf(key, sizeof(key), "thb/vi/v1/font/%03d", i);
-        if (!archive->HasFile(key)) {
-            return false;
-        }
-    }
-    return true;
-}
 } // namespace
 
 extern "C" int ThbVi_Enabled(void) {
@@ -63,7 +27,7 @@ MessageTableEntry* OTRMessage_LoadTable(const char* filePath, bool isNES) {
     if (file == nullptr)
         return nullptr;
 
-    const auto vi = isNES && ThbHasFont() ? ThbRead("thb/vi/v1/nes", false) : ThbText{};
+    const auto vi = isNES ? ThbVi::LoadDialogue() : ThbVi::Messages{};
     thbActive = !vi.empty();
     size_t translated = 0;
 
@@ -117,8 +81,8 @@ extern "C" void OTRMessage_Init() {
         std::static_pointer_cast<SOH::TextMM>(Ship::Context::GetRawInstance()->GetResourceManager()->LoadResource(
             "text/staff_message_data_static/staff_message_data_static"));
     // The credits table borrows pointers, so retain the strings for its lifetime.
-    static ThbText staff;
-    staff = thbActive ? ThbRead("thb/vi/v1/staff", true) : ThbText{};
+    static ThbVi::Messages staff;
+    staff = thbActive ? ThbVi::LoadCredits() : ThbVi::Messages{};
     size_t translated = 0;
     sMessageTableCredits = (MessageTableEntry*)malloc(sizeof(MessageTableEntry) * (file2->messages.size() + 1));
 

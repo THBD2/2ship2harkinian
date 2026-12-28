@@ -76,7 +76,7 @@ int SDL_main(int argc, char* argv[] /* void* arg*/) {
 #endif // _WIN32
 
 #if defined(__MINGW32__) && defined(SDL_MAIN_HANDLED)
-    /* THB_NATIVE_MAIN_V4: the MinGW build uses the normal C main(). */
+    /* MinGW uses main() directly, so SDL needs explicit startup notification. */
     SDL_SetMainReady();
 #endif
     InitOTR(argc, argv);

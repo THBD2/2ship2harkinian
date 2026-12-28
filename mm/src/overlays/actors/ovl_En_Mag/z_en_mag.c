@@ -704,7 +704,7 @@ void EnMag_DrawCharTexture(Gfx** gfxP, TexturePtr texture, s32 rectLeft, s32 rec
 #define PRESS_START_CHAR_SPACING 7 // Amount of rightward shift before printing next char
 #define PRESS_START_SPACE 5        // Extra space between the words
 
-// THB_TITLE_V10_1: NHAN START. The I4 bytes are in display order on both
+// Vietnamese start prompt. The I4 bytes are in display order on both
 // little-endian and big-endian hosts. Keep the original 8-byte alignment.
 static union {
     u8 bytes[80 * 16 / 2];

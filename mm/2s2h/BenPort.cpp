@@ -5,7 +5,7 @@
 #include <fstream>
 #include <chrono>
 #if defined(_WIN32)
-#include <spdlog/spdlog.h> // THB_V9_SPDLOG
+#include <spdlog/spdlog.h>
 #endif
 
 #include <ship/resource/ResourceManager.h>
@@ -1041,7 +1041,7 @@ extern "C" void DeinitOTR() {
     delete AudioCollection::Instance;
 
 #if defined(_WIN32)
-    // THB_V9_SPDLOG: Context released its own pool. Stop the global pool
+    // Context released its own pool. Stop the global pool
     // while worker threads can still run, before Windows detaches DLLs.
     spdlog::shutdown();
 #endif

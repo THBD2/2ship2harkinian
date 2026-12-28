@@ -1,7 +1,6 @@
 #ifndef RANDO_H
 #define RANDO_H
 
-// THB_RANDO_INCLUDES_V5: types in the public declarations below.
 #include <vector>
 #include <nlohmann/json.hpp>
 
