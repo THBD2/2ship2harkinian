@@ -380,8 +380,20 @@ void DrawGeneralTab() {
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f, 8.0f));
     static char playerNameBuf[9];
-    ImGui::InputText("##playerNameInput", getPlayerName(playerNameBuf), 9,
-                     ImGuiInputTextFlags_CallbackAlways | ImGuiInputTextFlags_AutoSelectAll, setPlayerName);
+    // Do not feed ordered-font bytes to ImGui's UTF-8 editor or its ASCII callback.
+    bool extendedName = false;
+    for (char key : gSaveContext.save.saveInfo.playerData.playerName) {
+        if (static_cast<unsigned char>(key) > 0x40) {
+            extendedName = true;
+            break;
+        }
+    }
+    if (extendedName) {
+        ImGui::TextUnformatted("Extended name (read-only)");
+    } else {
+        ImGui::InputText("##playerNameInput", getPlayerName(playerNameBuf), 9,
+                         ImGuiInputTextFlags_CallbackAlways | ImGuiInputTextFlags_AutoSelectAll, setPlayerName);
+    }
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor(1);
 

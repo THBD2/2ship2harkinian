@@ -6,6 +6,7 @@
 
 #include "prevent_bss_reordering.h"
 #include "z_file_select.h"
+#include "thb_keyboard.h"
 #include "z64rumble.h"
 #include "misc/title_static/title_static.h"
 #include "overlays/ovl_file_choose/ovl_file_choose.h"
@@ -63,6 +64,103 @@ s16 D_8081441C[] = {
     72, -48, -48, -48, -48, -48,
 };
 
+/* The five rows share the vowel order a, aw, aa, e, ee, i, o, oo, ow, u, uw, y.
+ * Last column: breve A, circumflex A/E/O, crossed D. Horned O/U live below the grid.
+ * The stored bytes are independent of the currently displayed page.
+ */
+static u8 sThbViPage = 0;
+static u8 sThbUpper = 0;
+static u8 sThbKeys[2][67] = {
+    {
+        0x6D, 0x84, 0x89, 0x70, 0x91, 0x73, 0x75, 0x9C, 0xA2, 0x78, 0xAB, 0xB0, 0x83,
+        0x6E, 0x85, 0x8A, 0x71, 0x92, 0x74, 0x76, 0x9D, 0xA3, 0x79, 0xAC, 0xB1, 0x6F,
+        0x80, 0x86, 0x8B, 0x8E, 0x93, 0x96, 0x99, 0x9E, 0xA4, 0xA7, 0xAD, 0xB2, 0x72,
+        0x81, 0x87, 0x8C, 0x8F, 0x94, 0x97, 0x9A, 0x9F, 0xA5, 0xA8, 0xAE, 0xB3, 0x77,
+        0x82, 0x88, 0x8D, 0x90, 0x95, 0x98, 0x9B, 0xA0, 0xA6, 0xA9, 0xAF, 0xB4, 0xB5,
+        0xA1, 0xAA,
+    },
+    {
+        0x60, 0xBA, 0xBF, 0x63, 0xC7, 0x66, 0x68, 0xD2, 0xD8, 0x6B, 0xE1, 0xE6, 0xB9,
+        0x61, 0xBB, 0xC0, 0x64, 0xC8, 0x67, 0x69, 0xD3, 0xD9, 0x6C, 0xE2, 0xE7, 0x62,
+        0xB6, 0xBC, 0xC1, 0xC4, 0xC9, 0xCC, 0xCF, 0xD4, 0xDA, 0xDD, 0xE3, 0xE8, 0x65,
+        0xB7, 0xBD, 0xC2, 0xC5, 0xCA, 0xCD, 0xD0, 0xD5, 0xDB, 0xDE, 0xE4, 0xE9, 0x6A,
+        0xB8, 0xBE, 0xC3, 0xC6, 0xCB, 0xCE, 0xD1, 0xD6, 0xDC, 0xDF, 0xE5, 0xEA, 0xEB,
+        0xD7, 0xE0,
+    }
+};
+
+static u8 Thb_GridKey(s16 cell) {
+    if ((cell < 0) || (cell >= 65)) {
+        return THB_NAME_SPACE;
+    }
+    return sThbViPage ? sThbKeys[sThbUpper][cell] : D_808141F0[cell];
+}
+
+s16 Thb_NameInset(u8 key) {
+    key = Thb_DisplayKey(key);
+    if (key < ARRAY_COUNT(D_80814280)) {
+        return D_80814280[key];
+    }
+    if (Thb_NameCode(key) == ' ') {
+        return 0;
+    }
+    /* Narrow I with a tone needs extra padding. Native and custom banks
+     * store their capital and lowercase groups in opposite orders. */
+    if ((key == 0x73) || (key == 0x74) || (key == 0x66) || (key == 0x67) ||
+        ((key >= 0x96) && (key <= 0x98)) || ((key >= 0xCC) && (key <= 0xCE))) {
+        return 4;
+    }
+    if (THB_IS_TALL(key)) {
+        return (key < 0xB6) ? 2 : 1;
+    }
+    return (key >= 0x6D) ? 2 : 1;
+}
+
+static s16 Thb_CellInset(s16 cell) {
+    return sThbViPage ? Thb_NameInset(Thb_GridKey(cell)) : D_80814304[cell];
+}
+
+/* Preserve the baseline of a 16x16 letter. Extend the quad only for 16x24 I4.
+ * Called once per freshly built quad. No cropping of tall accents into fontBuf.
+ */
+void Thb_FitNameQuad(Vtx* quad, u8 key) {
+    s16 height;
+    s16 top;
+
+    key = Thb_DisplayKey(key);
+    if (THB_IS_TALL(key)) {
+        height = quad[0].v.ob[1] - quad[2].v.ob[1];
+        top = quad[0].v.ob[1] + (height * THB_VN_TOP_PADDING + 8) / 16;
+        quad[0].v.ob[1] = quad[1].v.ob[1] = top;
+        quad[2].v.ob[1] = quad[3].v.ob[1] = top - height * THB_VN_HEIGHT / 16;
+        quad[2].v.tc[1] = quad[3].v.tc[1] = THB_VN_HEIGHT << 5;
+    }
+}
+
+void Thb_DrawNameKey(FileSelectState* this, u8 key, s16 point) {
+    TexturePtr texture = Thb_NameTexture(&this->font, key);
+    key = Thb_DisplayKey(key);
+
+    if (!THB_IS_TALL(key)) {
+        FileSelect_DrawTexQuadI4(this->state.gfxCtx, texture, point);
+    } else {
+        OPEN_DISPS(this->state.gfxCtx);
+        gDPLoadTextureBlock_4b(POLY_OPA_DISP++, texture, G_IM_FMT_I, THB_VN_WIDTH, THB_VN_HEIGHT, 0,
+                               G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK,
+                               G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+        gSP1Quadrangle(POLY_OPA_DISP++, point, point + 2, point + 3, point + 1, 0);
+        CLOSE_DISPS(this->state.gfxCtx);
+    }
+}
+
+static void Thb_PutKey(FileSelectState* this, u8 key) {
+    this->fileNames[this->buttonIndex][this->newFileNameCharCount] = (char)key;
+    if (this->newFileNameCharCount < 7) {
+        this->newFileNameCharCount++;
+    }
+    Audio_PlaySfx(NA_SE_SY_FSEL_DECIDE_S);
+}
+
 void FileSelect_SetKeyboardVtx(GameState* thisx) {
     FileSelectState* this = (FileSelectState*)thisx;
     s16 phi_t2;
@@ -80,13 +178,10 @@ void FileSelect_SetKeyboardVtx(GameState* thisx) {
         phi_t0 = -0x60;
 
         for (phi_t1 = 0; phi_t1 < 13; phi_t1++, phi_t3 += 4, phi_t2++) {
-            //! @bug D_80814304 is accessed out of bounds when drawing the empty space character (value of 64). Under
-            //! normal circumstances it reads a halfword from D_80814384.
-            // 2S2H [Port] - increase D_80814304 size
-            this->keyboardVtx[phi_t3].v.ob[0] = this->keyboardVtx[phi_t3 + 2].v.ob[0] = D_80814304[phi_t2] + phi_t0;
+            this->keyboardVtx[phi_t3].v.ob[0] = this->keyboardVtx[phi_t3 + 2].v.ob[0] = Thb_CellInset(phi_t2) + phi_t0;
 
             this->keyboardVtx[phi_t3 + 1].v.ob[0] = this->keyboardVtx[phi_t3 + 3].v.ob[0] =
-                D_80814304[phi_t2] + phi_t0 + 12;
+                Thb_CellInset(phi_t2) + phi_t0 + 12;
 
             this->keyboardVtx[phi_t3].v.ob[1] = this->keyboardVtx[phi_t3 + 1].v.ob[1] = phi_s1;
 
@@ -114,6 +209,7 @@ void FileSelect_SetKeyboardVtx(GameState* thisx) {
                                         this->keyboardVtx[phi_t3 + 2].v.cn[3] = this->keyboardVtx[phi_t3 + 3].v.cn[3] =
                                             255;
 
+            Thb_FitNameQuad(&this->keyboardVtx[phi_t3], Thb_GridKey(phi_t2));
             phi_t0 += 0x10;
         }
 
@@ -180,7 +276,6 @@ s16 D_8081444C[] = {
  */
 void FileSelect_SetNameEntryVtx(GameState* thisx) {
     FileSelectState* this = (FileSelectState*)thisx;
-    Font* font = &this->font;
     u8 temp;
     s16 var_s0;
     s16 var_t1;
@@ -215,10 +310,10 @@ void FileSelect_SetNameEntryVtx(GameState* thisx) {
 
     for (var_s0 = 0, var_t1 = 0; var_t1 < 44; var_t1 += 4, var_s0++) {
         if ((var_s0 > 0) && (var_s0 < 9)) {
-            temp = this->fileNames[this->buttonIndex][var_s0 - 1];
+            temp = (u8)this->fileNames[this->buttonIndex][var_s0 - 1];
 
             this->nameEntryVtx[var_t1 + 0].v.ob[0] = this->nameEntryVtx[var_t1 + 2].v.ob[0] =
-                D_80814434[var_s0] + this->nameEntryBoxPosX + D_80814280[temp];
+                D_80814434[var_s0] + this->nameEntryBoxPosX + Thb_NameInset(temp);
 
             this->nameEntryVtx[var_t1 + 1].v.ob[0] = this->nameEntryVtx[var_t1 + 3].v.ob[0] =
                 this->nameEntryVtx[var_t1 + 0].v.ob[0] + 10;
@@ -276,12 +371,14 @@ void FileSelect_SetNameEntryVtx(GameState* thisx) {
     gDPPipeSync(POLY_OPA_DISP++);
     gDPSetCombineLERP(POLY_OPA_DISP++, 0, 0, 0, PRIMITIVE, TEXEL0, 0, PRIMITIVE, 0, 0, 0, 0, PRIMITIVE, TEXEL0, 0,
                       PRIMITIVE, 0);
+    for (sp108 = 0; sp108 < 8; sp108++) {
+        Thb_FitNameQuad(&this->nameEntryVtx[4 + 4 * sp108], (u8)this->fileNames[this->buttonIndex][sp108]);
+    }
     gSPVertex(POLY_OPA_DISP++, this->nameEntryVtx + 4, 32, 0);
     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, this->nameEntryBoxAlpha);
 
     for (sp108 = 0, var_s0 = 0; var_s0 < 0x20; var_s0 += 4, sp108++) {
-        FileSelect_DrawTexQuadI4(
-            this->state.gfxCtx, font->fontBuf + this->fileNames[this->buttonIndex][sp108] * FONT_CHAR_TEX_SIZE, var_s0);
+        Thb_DrawNameKey(this, (u8)this->fileNames[this->buttonIndex][sp108], var_s0);
     }
 
     this->nameEntryVtx[37].v.tc[0] = this->nameEntryVtx[38].v.tc[1] = this->nameEntryVtx[39].v.tc[0] =
@@ -300,7 +397,6 @@ void FileSelect_SetNameEntryVtx(GameState* thisx) {
 
 void FileSelect_DrawKeyboard(GameState* thisx) {
     FileSelectState* this = (FileSelectState*)thisx;
-    Font* font = &this->font;
     s16 i;
     s16 tmp;
     s16 vtx;
@@ -318,20 +414,89 @@ void FileSelect_DrawKeyboard(GameState* thisx) {
         gSPVertex(POLY_OPA_DISP++, &this->keyboardVtx[vtx], 32, 0);
 
         for (tmp = 0; tmp < 32; i++, tmp += 4) {
-            FileSelect_DrawTexQuadI4(this->state.gfxCtx, font->fontBuf + D_808141F0[i] * FONT_CHAR_TEX_SIZE, tmp);
+            Thb_DrawNameKey(this, Thb_GridKey(i), tmp);
         }
     }
 
     gSPVertex(POLY_OPA_DISP++, &this->keyboardVtx[0x100], 4, 0);
-    FileSelect_DrawTexQuadI4(this->state.gfxCtx, font->fontBuf + D_808141F0[i] * FONT_CHAR_TEX_SIZE, 0);
+    Thb_DrawNameKey(this, Thb_GridKey(i), 0);
 
+    CLOSE_DISPS(this->state.gfxCtx);
+}
+
+/* Build a separate quad for the enlarged cursor. The RSP may still be reading
+ * the regular keyboard vertices when the highlight is submitted. */
+static void Thb_SetKeyQuad(FileSelectState* this, Vtx* q, s16 x, s16 y, s16 size, u8 key) {
+    s16 i;
+
+    for (i = 0; i < 4; i++) {
+        q[i] = this->keyboardVtx[i];
+        q[i].v.ob[0] = x + ((i & 1) ? size : 0);
+        q[i].v.ob[1] = y - ((i & 2) ? size : 0);
+        q[i].v.tc[0] = (i & 1) ? (16 << 5) : 0;
+        q[i].v.tc[1] = (i & 2) ? (16 << 5) : 0;
+    }
+    Thb_FitNameQuad(q, key);
+}
+
+static void Thb_DrawHover(FileSelectState* this) {
+    s16 cell = this->charIndex;
+    u8 key = Thb_GridKey(cell);
+    s16 x = this->keyboardVtx[cell * 4].v.ob[0] - 2;
+    Vtx* q = GRAPH_ALLOC(this->state.gfxCtx, 4 * sizeof(Vtx));
+
+    OPEN_DISPS(this->state.gfxCtx);
+    x += sThbViPage ? Thb_NameInset(key) / 2 : D_80814384[cell];
+    Thb_SetKeyQuad(this, q, x, 0x28 - this->kbdY * 16, 16, key);
+    gSPVertex(POLY_OPA_DISP++, q, 4, 0);
+    Thb_DrawNameKey(this, key, 0);
+    CLOSE_DISPS(this->state.gfxCtx);
+}
+
+/* Three unused buttons on the US screen: R switches pages, followed by
+ * horned O and U. L switches case. Use the same ordered font as the name. */
+static void Thb_DrawSwitches(FileSelectState* this) {
+    static u8 labels[2][8] = {
+        { 0x1B, 0x1F, 0x12, 0x3E, 0, 0, 0x15, 0x24 }, /* R VI, L a */
+        { 0x1B, 0x0A, 0x0B, 0x0C, 0, 0, 0x15, 0x0A }  /* R ABC, L A */
+    };
+    static s16 x[] = { -93, -80, -71, -62, -29, 10, 80, 93 };
+    Vtx* q = GRAPH_ALLOC(this->state.gfxCtx, 32 * sizeof(Vtx));
+    u8 keys[8];
+    s16 i;
+    s16 button;
+
+    OPEN_DISPS(this->state.gfxCtx);
+    for (i = 0; i < 8; i++) {
+        keys[i] = labels[sThbViPage][i];
+    }
+    keys[4] = sThbKeys[sThbUpper][65];
+    keys[5] = sThbKeys[sThbUpper][66];
+    keys[7] = labels[sThbUpper][7];
+    for (i = 0; i < 8; i++) {
+        Thb_SetKeyQuad(this, &q[i * 4], x[i], (i >= 6) ? 70 : -50, 12, keys[i]);
+    }
+    gSPVertex(POLY_OPA_DISP++, q, 32, 0);
+    for (i = 0; i < 8; i++) {
+        button = (i < 4) ? 0 : i - 3;
+        if (keys[i] != THB_NAME_SPACE) {
+            gDPPipeSync(POLY_OPA_DISP++);
+            if ((i < 6) && (button == this->kbdButton)) {
+                gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 0, 255);
+            } else if ((i == 0) || (i == 6)) {
+                gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 128, 230, 255, 255);
+            } else {
+                gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, 255);
+            }
+            Thb_DrawNameKey(this, keys[i], i * 4);
+        }
+    }
     CLOSE_DISPS(this->state.gfxCtx);
 }
 
 void FileSelect_DrawNameEntry(GameState* thisx) {
     FileSelectState* this = (FileSelectState*)thisx;
     SramContext* sramCtx = &this->sramCtx;
-    Font* font = &this->font;
     Input* input = CONTROLLER1(&this->state);
     s16 i;
     s16 tmp;
@@ -347,7 +512,7 @@ void FileSelect_DrawNameEntry(GameState* thisx) {
     tmp = (this->newFileNameCharCount * 4) + 4;
     this->nameEntryVtx[36].v.ob[0] = this->nameEntryVtx[38].v.ob[0] = this->nameEntryVtx[tmp].v.ob[0] - 6;
     this->nameEntryVtx[37].v.ob[0] = this->nameEntryVtx[39].v.ob[0] = this->nameEntryVtx[36].v.ob[0] + 24;
-    this->nameEntryVtx[36].v.ob[1] = this->nameEntryVtx[37].v.ob[1] = this->nameEntryVtx[tmp].v.ob[1] + 7;
+    this->nameEntryVtx[36].v.ob[1] = this->nameEntryVtx[37].v.ob[1] = D_8081444C[1] + 7;
     this->nameEntryVtx[38].v.ob[1] = this->nameEntryVtx[39].v.ob[1] = this->nameEntryVtx[36].v.ob[1] - 24;
 
     if ((this->kbdButton == FS_KBD_BTN_HIRA) || (this->kbdButton == FS_KBD_BTN_KATA) ||
@@ -365,10 +530,10 @@ void FileSelect_DrawNameEntry(GameState* thisx) {
             this->keyboard2Vtx[(this->kbdX + 1) * 4].v.ob[1] + 4;
     } else {
         this->nameEntryVtx[40].v.ob[0] = this->nameEntryVtx[42].v.ob[0] =
-            this->keyboardVtx[this->charIndex * 4].v.ob[0] - D_80814304[this->charIndex] - 6;
+            this->keyboardVtx[this->charIndex * 4].v.ob[0] - Thb_CellInset(this->charIndex) - 6;
         this->nameEntryVtx[41].v.ob[0] = this->nameEntryVtx[43].v.ob[0] = this->nameEntryVtx[40].v.ob[0] + 24;
         this->nameEntryVtx[40].v.ob[1] = this->nameEntryVtx[41].v.ob[1] =
-            this->keyboardVtx[this->charIndex * 4].v.ob[1] + 6;
+            0x26 - this->kbdY * 16 + 6;
     }
 
     this->nameEntryVtx[42].v.ob[1] = this->nameEntryVtx[43].v.ob[1] = this->nameEntryVtx[40].v.ob[1] - 24;
@@ -407,12 +572,22 @@ void FileSelect_DrawNameEntry(GameState* thisx) {
                       PRIMITIVE, 0);
     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, 255);
 
+    if (ThbVi_Enabled()) {
+        Thb_DrawSwitches(this);
+    }
     if (this->configMode == CM_NAME_ENTRY) {
-        if (CHECK_BTN_ALL(input->press.button, BTN_START)) {
+        if (ThbVi_Enabled() && CHECK_BTN_ALL(input->press.button, BTN_R)) {
+            sThbViPage ^= 1;
+            Audio_PlaySfx(NA_SE_SY_FSEL_CURSOR);
+        } else if (ThbVi_Enabled() && CHECK_BTN_ALL(input->press.button, BTN_L)) {
+            sThbUpper ^= 1;
+            Audio_PlaySfx(NA_SE_SY_FSEL_CURSOR);
+        } else if (CHECK_BTN_ALL(input->press.button, BTN_START)) {
             Audio_PlaySfx(NA_SE_SY_FSEL_DECIDE_L);
             // place cursor on END button
             this->kbdY = 5;
             this->kbdX = 4;
+            this->kbdButton = FS_KBD_BTN_END;
         } else if (CHECK_BTN_ALL(input->press.button, BTN_B)) {
             if ((this->newFileNameCharCount == 7) && (this->fileNames[this->buttonIndex][7] != 0x3E)) {
 
@@ -444,42 +619,17 @@ void FileSelect_DrawNameEntry(GameState* thisx) {
                     // draw the character the cursor is hovering over in yellow
                     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 0, 255);
 
-                    //! @bug D_80814384 is accessed out of bounds when drawing the empty space character (value of 64).
-                    //! Under normal circumstances it reads a halfword from D_80814404.
-                    // 2S2H - increase D_80814384 size
-                    this->keyboardVtx[(this->charIndex * 4) + 0].v.ob[0] =
-                        this->keyboardVtx[(this->charIndex * 4) + 2].v.ob[0] =
-                            this->keyboardVtx[(this->charIndex * 4) + 0].v.ob[0] + D_80814384[this->charIndex] - 2;
-
-                    this->keyboardVtx[(this->charIndex * 4) + 1].v.ob[0] =
-                        this->keyboardVtx[(this->charIndex * 4) + 3].v.ob[0] =
-                            this->keyboardVtx[(this->charIndex * 4) + 0].v.ob[0] + 0x10;
-
-                    this->keyboardVtx[(this->charIndex * 4) + 0].v.ob[1] =
-                        this->keyboardVtx[(this->charIndex * 4) + 1].v.ob[1] =
-                            this->keyboardVtx[(this->charIndex * 4) + 0].v.ob[1] + 2;
-
-                    this->keyboardVtx[(this->charIndex * 4) + 2].v.ob[1] =
-                        this->keyboardVtx[(this->charIndex * 4) + 3].v.ob[1] =
-                            this->keyboardVtx[(this->charIndex * 4) + 0].v.ob[1] - 0x10;
-
-                    gSPVertex(POLY_OPA_DISP++, &this->keyboardVtx[this->charIndex * 4], 4, 0);
-
-                    FileSelect_DrawTexQuadI4(this->state.gfxCtx,
-                                             font->fontBuf + D_808141F0[this->charIndex] * FONT_CHAR_TEX_SIZE, 0);
-
+                    Thb_DrawHover(this);
                     if (CHECK_BTN_ALL(input->press.button, BTN_A)) {
-                        Audio_PlaySfx(NA_SE_SY_FSEL_DECIDE_S);
-                        this->fileNames[this->buttonIndex][this->newFileNameCharCount] = D_808141F0[this->charIndex];
-
-                        this->newFileNameCharCount++;
-
-                        if (this->newFileNameCharCount > 7) {
-                            this->newFileNameCharCount = 7;
-                        }
+                        Thb_PutKey(this, Thb_GridKey(this->charIndex));
                     }
                 } else if (CHECK_BTN_ALL(input->press.button, BTN_A)) {
-                    if (this->charPage != this->kbdButton) {
+                    if (ThbVi_Enabled() && this->kbdButton == 0) {
+                        sThbViPage ^= 1;
+                        Audio_PlaySfx(NA_SE_SY_FSEL_CURSOR);
+                    } else if (ThbVi_Enabled() && ((this->kbdButton == 1) || (this->kbdButton == 2))) {
+                        Thb_PutKey(this, sThbKeys[sThbUpper][64 + this->kbdButton]);
+                    } else {
                         if (this->kbdButton == FS_KBD_BTN_BACKSPACE) {
                             if ((this->newFileNameCharCount == 7) && (this->fileNames[this->buttonIndex][7] != 0x3E)) {
 
@@ -573,6 +723,8 @@ void FileSelect_DrawNameEntry(GameState* thisx) {
 void FileSelect_StartNameEntry(GameState* thisx) {
     FileSelectState* this = (FileSelectState*)thisx;
 
+    sThbViPage = 0;
+    sThbUpper = 0;
     this->nameEntryBoxAlpha += 25;
 
     if (this->nameEntryBoxAlpha >= 255) {
@@ -587,6 +739,7 @@ void FileSelect_StartNameEntry(GameState* thisx) {
         this->kbdX = 0;
         this->kbdY = 0;
         this->kbdButton = FS_KBD_BTN_NONE;
+        this->charIndex = 0;
         this->configMode = CM_NAME_ENTRY;
     }
 }
@@ -599,111 +752,40 @@ void FileSelect_StartNameEntry(GameState* thisx) {
  */
 void FileSelect_UpdateKeyboardCursor(GameState* thisx) {
     FileSelectState* this = (FileSelectState*)thisx;
-    s16 prevKbdX;
+    static u8 buttonForColumn[] = { 0, 0, 0, 1, 1, 1, 2, 2, 3, 3, 4, 4, 4 };
+    s16 dx = (this->stickAdjX > 30) - (this->stickAdjX < -30);
+    s16 dy = (this->stickAdjY < -30) - (this->stickAdjY > 30);
+    s16 columns = (this->kbdY == 5) ? 5 : 13;
+    s16 button;
 
-    this->kbdButton = FS_KBD_BTN_NONE;
-
-    if (this->kbdY != 5) {
-        if (this->stickAdjX < -30) {
-            Audio_PlaySfx(NA_SE_SY_FSEL_CURSOR);
-            this->charIndex--;
-            this->kbdX--;
-            if (this->kbdX < 0) {
-                this->kbdX = 12;
-                this->charIndex = (this->kbdY * 13) + this->kbdX;
-            }
-        } else if (this->stickAdjX > 30) {
-            Audio_PlaySfx(NA_SE_SY_FSEL_CURSOR);
-            this->charIndex++;
-            this->kbdX++;
-            if (this->kbdX > 12) {
-                this->kbdX = 0;
-                this->charIndex = (this->kbdY * 13) + this->kbdX;
-            }
-        }
-    } else {
-        if (this->stickAdjX < -30) {
-            Audio_PlaySfx(NA_SE_SY_FSEL_CURSOR);
-            this->kbdX--;
-            if (this->kbdX < 3) {
-                this->kbdX = 4;
-            }
-        } else if (this->stickAdjX > 30) {
-            Audio_PlaySfx(NA_SE_SY_FSEL_CURSOR);
-            this->kbdX++;
-            if (this->kbdX > 4) {
-                this->kbdX = 3;
-            }
-        }
+    if (dx || dy) {
+        Audio_PlaySfx(NA_SE_SY_FSEL_CURSOR);
     }
-
-    if (this->stickAdjY > 30) {
-        Audio_PlaySfx(NA_SE_SY_FSEL_CURSOR);
-
-        this->kbdY--;
-
-        if (this->kbdY < 0) {
-            // Don't go to bottom row
-            if (this->kbdX < 8) {
-                this->kbdY = 4;
-                this->charIndex = (s32)(this->kbdX + 52);
-            } else {
-                this->kbdY = 5;
-                this->charIndex += 52;
-                prevKbdX = this->kbdX;
-
-                if (this->kbdX < 10) {
-                    this->kbdX = 3;
-                } else if (this->kbdX < 13) {
-                    this->kbdX = 4;
-                }
-                this->unk_2451E[this->kbdX] = prevKbdX;
-            }
-        } else {
-            this->charIndex -= 13;
-
-            if (this->kbdY == 4) {
-                this->charIndex = 52;
-                this->kbdX = this->unk_2451E[this->kbdX];
-                this->charIndex += this->kbdX;
-            }
-        }
-    } else if (this->stickAdjY < -30) {
-        Audio_PlaySfx(NA_SE_SY_FSEL_CURSOR);
-        this->kbdY++;
-
-        if (this->kbdY > 5) {
-            this->kbdY = 0;
+    if (!ThbVi_Enabled() && this->kbdY == 5) {
+        this->kbdX = 3 + (this->kbdX - 3 + dx + 2) % 2;
+    } else {
+        this->kbdX = (this->kbdX + dx + columns) % columns;
+    }
+    if (dy) {
+        if (this->kbdY == 5) {
             this->kbdX = this->unk_2451E[this->kbdX];
-            this->charIndex = this->kbdX;
-        } else {
-            this->charIndex += 13;
-
-            if (this->kbdY == 5) {
-                if (this->kbdX < 8) {
-                    this->kbdY = 0;
-                    this->charIndex = this->kbdX;
-                } else {
-                    prevKbdX = this->kbdX;
-
-                    if (this->kbdX < 3) {
-                        this->kbdX = 0;
-                    } else if (this->kbdX < 6) {
-                        this->kbdX = 1;
-                    } else if (this->kbdX < 8) {
-                        this->kbdX = 2;
-                    } else if (this->kbdX < 10) {
-                        this->kbdX = 3;
-                    } else if (this->kbdX < 13) {
-                        this->kbdX = 4;
-                    }
-                    this->unk_2451E[this->kbdX] = prevKbdX;
-                }
+        }
+        this->kbdY = (this->kbdY + dy + 6) % 6;
+        if (this->kbdY == 5) {
+            if (!ThbVi_Enabled() && this->kbdX < 8) {
+                this->kbdY = (dy > 0) ? 0 : 4;
+            } else {
+                button = buttonForColumn[this->kbdX];
+                this->unk_2451E[button] = this->kbdX;
+                this->kbdX = button;
             }
         }
     }
     if (this->kbdY == 5) {
         this->kbdButton = this->kbdX;
+    } else {
+        this->kbdButton = FS_KBD_BTN_NONE;
+        this->charIndex = this->kbdY * 13 + this->kbdX;
     }
 }
 
@@ -731,6 +813,8 @@ void FileSelect_NameEntryWaitForFlashSave(GameState* thisx) {
 void FileSelect_StartOptions(GameState* thisx) {
     FileSelectState* this = (FileSelectState*)thisx;
 
+    sThbViPage = 0;
+    sThbUpper = 0;
     this->nameEntryBoxAlpha += 25;
 
     if (this->nameEntryBoxAlpha >= 255) {

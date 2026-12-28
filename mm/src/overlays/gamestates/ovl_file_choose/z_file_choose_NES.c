@@ -5,6 +5,7 @@
  */
 
 #include "z_file_select.h"
+#include "thb_keyboard.h"
 #include "overlays/gamestates/ovl_opening/z_opening.h"
 #include "z64rumble.h"
 #include "z64save.h"
@@ -897,13 +898,13 @@ void FileSelect_SetWindowContentVtx(GameState* thisx) {
         // Loop through 8 characters of file name
         for (i = 0; i < 8; i++, vtxId += 4) {
 
-            index = this->fileNames[j][i];
+            index = (u8)this->fileNames[j][i];
 
             /* File Name */
 
             // x-coord (left)
             this->windowContentVtx[vtxId + 0].v.ob[0] = this->windowContentVtx[vtxId + 2].v.ob[0] =
-                D_80814280[index] + posX + 0x4E;
+                Thb_NameInset((u8)index) + posX + 0x4E;
             // x-coord (right)
             this->windowContentVtx[vtxId + 1].v.ob[0] = this->windowContentVtx[vtxId + 3].v.ob[0] =
                 this->windowContentVtx[vtxId + 0].v.ob[0] + 0xB;
@@ -918,7 +919,7 @@ void FileSelect_SetWindowContentVtx(GameState* thisx) {
 
             // x-coord (left)
             this->windowContentVtx[vtxId + 32].v.ob[0] = this->windowContentVtx[vtxId + 34].v.ob[0] =
-                D_80814280[index] + posX + 0x4F;
+                Thb_NameInset((u8)index) + posX + 0x4F;
             // x-coord (right)
             this->windowContentVtx[vtxId + 33].v.ob[0] = this->windowContentVtx[vtxId + 35].v.ob[0] =
                 this->windowContentVtx[vtxId + 32].v.ob[0] + 0xB;
@@ -929,6 +930,8 @@ void FileSelect_SetWindowContentVtx(GameState* thisx) {
             this->windowContentVtx[vtxId + 34].v.ob[1] = this->windowContentVtx[vtxId + 35].v.ob[1] =
                 this->windowContentVtx[vtxId + 32].v.ob[1] - 0xC;
 
+            Thb_FitNameQuad(&this->windowContentVtx[vtxId], (u8)index);
+            Thb_FitNameQuad(&this->windowContentVtx[vtxId + 32], (u8)index);
             // Update X position
             posX += 10;
         }
@@ -1422,16 +1425,14 @@ void FileSelect_DrawFileInfo(GameState* thisx, s16 fileIndex) {
         gDPSetPrimColor(POLY_OPA_DISP++, 0x00, 0x00, 0, 0, 0, this->nameAlpha[fileIndex]);
 
         for (vtxOffset = 0, i = 0; vtxOffset < (4 * 8); i++, vtxOffset += 4) {
-            FileSelect_DrawTexQuadI4(this->state.gfxCtx,
-                                     font->fontBuf + this->fileNames[fileIndex][i] * FONT_CHAR_TEX_SIZE, vtxOffset);
+            Thb_DrawNameKey(this, (u8)this->fileNames[fileIndex][i], vtxOffset);
         }
 
         gSPVertex(POLY_OPA_DISP++, &this->windowContentVtx[D_80814654[fileIndex]], 32, 0);
         gDPSetPrimColor(POLY_OPA_DISP++, 0x00, 0x00, 255, 255, 255, this->nameAlpha[fileIndex]);
 
         for (vtxOffset = 0, i = 0; vtxOffset < (4 * 8); i++, vtxOffset += 4) {
-            FileSelect_DrawTexQuadI4(this->state.gfxCtx,
-                                     font->fontBuf + this->fileNames[fileIndex][i] * FONT_CHAR_TEX_SIZE, vtxOffset);
+            Thb_DrawNameKey(this, (u8)this->fileNames[fileIndex][i], vtxOffset);
         }
     }
 
@@ -2622,6 +2623,7 @@ void FileSelect_Init(GameState* thisx) {
     this->state.destroy = FileSelect_Destroy;
     FileSelect_InitContext(&this->state);
     Font_LoadOrderedFont(&this->font);
+    Thb_LoadNameFont(&this->font);
 
     size = SEGMENT_ROM_SIZE(title_static);
     this->staticSegment = THA_AllocTailAlign16(&this->state.tha, size);
