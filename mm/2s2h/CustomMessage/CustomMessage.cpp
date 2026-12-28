@@ -1,5 +1,6 @@
 
 #include "CustomMessage.h"
+#include "ThbMessages.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 
 extern "C" {
@@ -182,6 +183,9 @@ void CustomMessage::LoadCustomMessageIntoFont(CustomMessage::Entry entry) {
     buff[9] = 0xFF;
     buff[10] = 0xFF;
 
+    if (ThbVi_Enabled() && ThbMessages::localize(entry.msg)) {
+        entry.autoFormat = false;
+    }
     if (entry.autoFormat) {
         CustomMessage::ReplaceColorChars(&entry.msg);
         CustomMessage::Replace(&entry.msg, "\n", "\x11");

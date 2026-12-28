@@ -62,6 +62,8 @@ static s16 GetPricePerUnit(ItemId itemId) {
     }
 }
 
+extern "C" int ThbVi_Enabled(void);
+
 static const char* GetNameForDialogue(ItemId itemId) {
     switch (itemId) {
         case ITEM_BOW:
@@ -356,7 +358,7 @@ static void GenerateBuybackDialogue(u16* textId, bool* loadFromMessageTable) {
         auto entry = CustomMessage::LoadVanillaMessageTableEntry(*textId);
         entry.autoFormat = false;
         CustomMessage::Replace(&entry.msg, std::string(1, (char)MESSAGE_HELD_ITEM_PRICE),
-                               std::to_string(sAmmoSale.price) + " Rupees");
+                               std::to_string(sAmmoSale.price) + (ThbVi_Enabled() ? " Rupee" : " Rupees"));
         CustomMessage::LoadCustomMessageIntoFont(entry);
         *loadFromMessageTable = false;
     }

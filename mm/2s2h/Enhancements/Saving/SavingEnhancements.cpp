@@ -3,6 +3,7 @@
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "2s2h/ShipInit.hpp"
 #include "2s2h/CustomMessage/CustomMessage.h"
+#include "2s2h/CustomMessage/ThbMessages.h"
 
 extern "C" {
 #include <variables.h>
@@ -268,6 +269,15 @@ static RegisterShipInitFunc registerSavingEnhancements(
         COND_ID_HOOK(OnOpenText, 0x1BB4, true, [](u16* textId, bool* loadFromMessageTable) {
             if (CURRENT_DAY < 1 || CURRENT_DAY > 3) {
                 auto entry = CustomMessage::LoadVanillaMessageTableEntry(*textId);
+                if (ThbVi_Enabled()) {
+                    if (CURRENT_DAY == 0 || CURRENT_DAY == 4) {
+                        entry.msg = ThbMessages::dayTitle(CURRENT_DAY, !(CURRENT_DAY == 0 && gSaveContext.save.time == CLOCK_TIME(6, 0) - 1));
+                        entry.autoFormat = false;
+                        CustomMessage::LoadCustomMessageIntoFont(entry);
+                        *loadFromMessageTable = false;
+                    }
+                    return;
+                }
 
                 // Weird edge case where dawn of the Zeroth day pulls the night entry
                 if (CURRENT_DAY == 0 && gSaveContext.save.time == CLOCK_TIME(6, 0) - 1) {
@@ -291,6 +301,15 @@ static RegisterShipInitFunc registerSavingEnhancements(
         COND_ID_HOOK(OnOpenText, 0x1BB2, true, [](u16* textId, bool* loadFromMessageTable) {
             if (CURRENT_DAY < 1 || CURRENT_DAY > 3) {
                 auto entry = CustomMessage::LoadVanillaMessageTableEntry(*textId);
+                if (ThbVi_Enabled()) {
+                    if (CURRENT_DAY == 0 || CURRENT_DAY == 4) {
+                        entry.msg = ThbMessages::dayTitle(CURRENT_DAY, false);
+                        entry.autoFormat = false;
+                        CustomMessage::LoadCustomMessageIntoFont(entry);
+                        *loadFromMessageTable = false;
+                    }
+                    return;
+                }
 
                 switch (CURRENT_DAY) {
                     case 0:

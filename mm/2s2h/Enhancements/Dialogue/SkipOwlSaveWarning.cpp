@@ -17,6 +17,8 @@ static constexpr u16 TEXT_ID_OWL_SAVE = 0xC01;
 static constexpr size_t TEXT_WARNING_BEGIN_NTSC = 258;
 static constexpr size_t TEXT_WARNING_LENGTH_NTSC = 261;
 
+#include "2s2h/CustomMessage/ThbMessages.h"
+
 static void ModifySaveExplanation(u16* textId, bool* loadFromMessageTable) {
     size_t warningStart;
     size_t warningLength;
@@ -34,7 +36,14 @@ static void ModifySaveExplanation(u16* textId, bool* loadFromMessageTable) {
     }
 
     auto entry = CustomMessage::LoadVanillaMessageTableEntry(*textId);
-    entry.msg.erase(warningStart, warningLength);
+    if (ThbVi_Enabled()) {
+        if (!ThbMessages::trimOwl(entry.msg)) {
+            return;
+        }
+        entry.autoFormat = false;
+    } else {
+        entry.msg.erase(warningStart, warningLength);
+    }
     CustomMessage::LoadCustomMessageIntoFont(entry);
     *loadFromMessageTable = false;
 }

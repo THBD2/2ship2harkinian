@@ -78,10 +78,19 @@ static bool ShouldFailBoatArchery() {
     return gSaveContext.minigameHiddenScore >= BOAT_HEALTH_CVAR;
 }
 
+#include "2s2h/CustomMessage/ThbMessages.h"
+
 static void ModifyHitCount(u16* textId, bool* loadFromMessageTable) {
     auto entry = CustomMessage::LoadVanillaMessageTableEntry(*textId);
     u16 hits = gSaveContext.minigameHiddenScore;
-    CustomMessage::Replace(&entry.msg, "10 times", std::to_string(hits) + " time" + (hits == 1 ? "" : "s"));
+    if (ThbVi_Enabled()) {
+        if (!ThbMessages::koume(entry.msg, hits)) {
+            return;
+        }
+        entry.autoFormat = false;
+    } else {
+        CustomMessage::Replace(&entry.msg, "10 times", std::to_string(hits) + " time" + (hits == 1 ? "" : "s"));
+    }
     CustomMessage::LoadCustomMessageIntoFont(entry);
     *loadFromMessageTable = false;
 }
