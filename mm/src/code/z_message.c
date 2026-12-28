@@ -1,5 +1,6 @@
 #include "prevent_bss_reordering.h"
 #include "global.h"
+#include "thb_vi.h"
 #include "segment_symbols.h"
 #include "z64horse.h"
 #include "z64shrink_window.h"
@@ -926,6 +927,59 @@ void Message_DrawTextChar(PlayState* play, TexturePtr texture, Gfx** gfxP) {
     gSPTextureRectangle(gfx++, x << 2, y << 2, (x + sCharTexSize) << 2, (y + sCharTexSize) << 2, G_TX_RENDERTILE, 0, 0,
                         sCharTexScale, sCharTexScale);
     *gfxP = gfx++;
+}
+
+
+/* Aligned, persistent OTR paths. The graphics thread can outlive a textbox. */
+static union {
+    u64 align;
+    char name[32];
+} sThbGlyph[THB_COUNT];
+
+u8 ThbVi_Width(u8 id) {
+    if (((id >= 22) && (id < 25)) || ((id >= 76) && (id < 79))) {
+        return 8;
+    }
+    return (id < 54) ? 10 : 12;
+}
+
+TexturePtr ThbVi_Texture(u8 id) {
+    if (id >= THB_COUNT) return NULL;
+    char* path = sThbGlyph[id].name;
+    if (!path[0]) {
+        static const char base[] = "__OTR__thb/vi/v1/font/000";
+        memcpy(path, base, sizeof(base));
+        path[sizeof(base) - 4] += id / 100;
+        path[sizeof(base) - 3] += (id / 10) % 10;
+        path[sizeof(base) - 2] += id % 10;
+    }
+    return (TexturePtr)path;
+}
+
+void ThbVi_Draw(PlayState* play, u8 id, Gfx** gfxP) {
+    MessageContext* ctx = &play->msgCtx;
+    Gfx* gfx = *gfxP;
+    s16 x = ctx->textPosX;
+    s16 y = ctx->textPosY - (s16)(6.0f * ctx->textCharScale);
+    s16 h = (s16)(24.0f * ctx->textCharScale);
+    if (id >= THB_COUNT) {
+        return;
+    }
+    TexturePtr path = ThbVi_Texture(id);
+    gDPPipeSync(gfx++);
+    gDPLoadTextureBlock_4b(gfx++, path, G_IM_FMT_I, 16, 24, 0, G_TX_NOMIRROR | G_TX_CLAMP,
+                           G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+    if ((ctx->textBoxType != TEXTBOX_TYPE_5) && (ctx->textBoxType != TEXTBOX_TYPE_D) &&
+        !play->pauseCtx.bombersNotebookOpen) {
+        gDPSetPrimColor(gfx++, 0, 0, 0, 0, 0, ctx->textColorAlpha);
+        gSPTextureRectangle(gfx++, (x + 1) * 4, (y + 1) * 4, (x + sCharTexSize + 1) * 4, (y + h + 1) * 4,
+                            G_TX_RENDERTILE, 0, 0, sCharTexScale, sCharTexScale);
+        gDPPipeSync(gfx++);
+    }
+    gDPSetPrimColor(gfx++, 0, 0, ctx->textColorR, ctx->textColorG, ctx->textColorB, ctx->textColorAlpha);
+    gSPTextureRectangle(gfx++, x * 4, y * 4, (x + sCharTexSize) * 4, (y + h) * 4,
+                        G_TX_RENDERTILE, 0, 0, sCharTexScale, sCharTexScale);
+    *gfxP = gfx;
 }
 
 s16 sTextboxWidth = 256;
@@ -3613,7 +3667,7 @@ void Message_DisplaySceneTitleCard(PlayState* play, u16 textId) {
         XREG(75) = 0x1E;
         XREG(77) = 0x3C;
         XREG(76) = 0x1C;
-        msgCtx->unk11F1A[0] = msgCtx->unk11F1A[1] = msgCtx->unk11F1A[2] = 0;
+        msgCtx->unk11F1A[0] = msgCtx->unk11F1A[1] = msgCtx->unk11F1A[2] = msgCtx->unk11F1A[3] = 0;
         Interface_SetHudVisibility(HUD_VISIBILITY_NONE);
     }
 }

@@ -1,4 +1,7 @@
 #include "global.h"
+#include "thb_name.h"
+
+static u8 sThbStaffIds[2][200];
 #include "message_data_fmt_staff.h"
 #include "message_data_static.h"
 #include "assets/interface/message_texture_static/message_texture_static.h"
@@ -11,6 +14,7 @@ void Message_FindCreditsMessage(PlayState* play, u16 textId) {
     const char* foundSegment;
     const char* nextSegment;
 
+    font->messageStart = (uintptr_t)msgEntry;
     while (msgEntry->textId != 0xFFFF) {
         if (msgEntry->textId == textId) {
             // 2S2H [Port] Just assign the msgEntry, we don't need to change the messageStart and messageEnd
@@ -40,7 +44,7 @@ void Message_DrawTextCredits(PlayState* play, Gfx** gfxP) {
     u16 j;
     u16 i;
     u16 sfxHi;
-    char character;
+    u8 character;
     u16 charTexIndex;
     Font* font = &msgCtx->font;
     Gfx* gfx = *gfxP;
@@ -65,6 +69,12 @@ void Message_DrawTextCredits(PlayState* play, Gfx** gfxP) {
         character = msgCtx->decodedBuffer.schar[i];
 
         switch (character) {
+            case THB_ESCAPE: {
+                u8 id = sThbStaffIds[font->unk_11D88][i];
+                ThbVi_Draw(play, id, &gfx);
+                msgCtx->textPosX += (s32)(ThbVi_Width(id) * msgCtx->textCharScale);
+                break;
+            }
             case MESSAGE_NEWLINE:
                 msgCtx->textPosX = msgCtx->unk11FF8;
                 if ((msgCtx->choiceNum == 1) || (msgCtx->choiceNum == 3)) {
@@ -333,7 +343,6 @@ void Message_DecodeCredits(PlayState* play) {
     s16 i;
     s16 playerNameLen;
     s16 decodedBufPos = 0;
-    s16 charOffset;
     f32 timeInSeconds;
     s16 numLines = 0;
     s16 value;
@@ -384,6 +393,20 @@ void Message_DecodeCredits(PlayState* play) {
                 msgCtx->textDrawPos = msgCtx->decodedTextLen;
             }
             break;
+        } else if (curChar == THB_ESCAPE) {
+            u8 id = 0;
+            if (msgCtx->msgBufPos + 1 < msgCtx->msgLength &&
+                msgCtx->msgBufPos + 1 < (s32)sizeof(font->msgBuf.schar)) {
+                id = font->msgBuf.schar[++msgCtx->msgBufPos];
+            }
+            // Credits escape both THB glyphs and built-in accented characters.
+            if (id >= 0x80 && id <= 0xAA) {
+                msgCtx->decodedBuffer.schar[decodedBufPos] = (char)id;
+                Font_LoadCharNES(play, id, charTexIdx);
+                charTexIdx += FONT_CHAR_TEX_SIZE;
+            } else {
+                sThbStaffIds[font->unk_11D88][decodedBufPos] = id < THB_COUNT ? id : 0;
+            }
         } else if (curChar == MESSAGE_NAME) {
             // Substitute the player name control character for the file's player name.
             for (playerNameLen = ARRAY_COUNT(gSaveContext.save.saveInfo.playerData.playerName); playerNameLen > 0;
@@ -394,29 +417,22 @@ void Message_DecodeCredits(PlayState* play) {
             }
 
             for (i = 0; i < playerNameLen; i++) {
-                curChar = gSaveContext.save.saveInfo.playerData.playerName[i];
-                if (curChar == 62) {
-                    curChar = ' ';
-                } else if (curChar == 64) {
-                    curChar = '.';
-                } else if (curChar == 63) {
-                    curChar = '-';
-                } else if (curChar < 10) {
-                    charOffset = curChar;
-                    curChar = '0' + charOffset;
-                } else if (curChar < 36) {
-                    charOffset = curChar;
-                    curChar = 'A' - 10 + charOffset;
-                } else if (curChar < 62) {
-                    charOffset = curChar;
-                    curChar = 'a' - 36 + charOffset;
+                u8 key = (u8)gSaveContext.save.saveInfo.playerData.playerName[i];
+                if ((u32)decodedBufPos >= ARRAY_COUNT(sThbStaffIds[0]) - 1) {
+                    break;
                 }
-
-                if (curChar != ' ') {
-                    Font_LoadCharNES(play, curChar - ' ', charTexIdx);
+                curChar = Thb_NameCode(Thb_DisplayKey(key));
+                if (curChar >= THB_CODE_TALL) {
+                    sThbStaffIds[font->unk_11D88][decodedBufPos] = (u8)(curChar - THB_CODE_TALL);
+                    curChar = THB_ESCAPE;
+                } else if (curChar != ' ') {
+                    if ((u32)charTexIdx > sizeof(font->charBuf[0]) - FONT_CHAR_TEX_SIZE) {
+                        break;
+                    }
+                    Font_LoadCharNES(play, (u8)curChar, charTexIdx);
                     charTexIdx += FONT_CHAR_TEX_SIZE;
                 }
-                msgCtx->decodedBuffer.schar[decodedBufPos] = curChar;
+                msgCtx->decodedBuffer.schar[decodedBufPos] = (char)curChar;
                 decodedBufPos++;
             }
             decodedBufPos--;

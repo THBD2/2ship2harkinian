@@ -1,4 +1,5 @@
 #include "global.h"
+#include "thb_name.h"
 #include "BenPort.h"
 #include "assets/interface/nes_font_static/nes_font_static.h"
 #include "assets/interface/message_static/message_static.h"
@@ -230,4 +231,40 @@ void Font_LoadOrderedFont(Font* font) {
         }
         codePointIndex++;
     }
+}
+
+/* NES code points, sorted once for the save format. Only load these in File Select. */
+static u8 sThbNativeNameCodes[] = {
+    0x80, 0x81, 0x82, 0x85, 0x86, 0x87, 0x89, 0x8A, 0x8E, 0x8F, 0x90, 0x92, 0x93,
+    0x97, 0x98, 0x99, 0x9C, 0x9D, 0x9E, 0xA0, 0xA1, 0xA5, 0xA6, 0xA7, 0xA9, 0xAA,
+};
+
+void Thb_LoadNameFont(Font* font) {
+    s32 i;
+
+    for (i = 0; i < ARRAY_COUNT(sThbNativeNameCodes); i++) {
+        const char* path = fontTbl[sThbNativeNameCodes[i] - ' '];
+        memcpy(&font->fontBuf[(THB_NAME_NATIVE + i) * FONT_CHAR_TEX_SIZE], path, strlen(path) + 1);
+    }
+}
+
+/* Never use an unchecked save byte as a message control code. */
+u16 Thb_NameCode(u8 key) {
+    if (key < ARRAY_COUNT(sFontOrdering)) {
+        return sFontOrdering[key] + ' ';
+    }
+    if ((key >= THB_NAME_NATIVE) && (key < THB_NAME_NATIVE + ARRAY_COUNT(sThbNativeNameCodes))) {
+        return sThbNativeNameCodes[key - THB_NAME_NATIVE];
+    }
+    if (THB_IS_TALL(key)) {
+        return THB_CODE_TALL + key - THB_NAME_TALL;
+    }
+    return ' ';
+}
+
+TexturePtr Thb_NameTexture(Font* font, u8 key) {
+    key = Thb_DisplayKey(key);
+    if (THB_IS_TALL(key)) return ThbVi_Texture(key - THB_NAME_TALL);
+    if (Thb_NameCode(key) == ' ') key = THB_NAME_SPACE;
+    return (TexturePtr)&font->fontBuf[key * FONT_CHAR_TEX_SIZE];
 }

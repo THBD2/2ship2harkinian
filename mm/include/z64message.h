@@ -229,8 +229,7 @@ typedef struct MessageContext {
     /* 0x11F14 */ u16 nextTextId;
     /* 0x11F16 */ u16 itemId;
     /* 0x11F18 */ u8 unk11F18;
-    /* 0x11F1A */ s16 unk11F1A[3];
-    /* 0x11F20 */ UNK_TYPE1 unk11F20[0x2];
+    /* 0x11F1A */ s16 unk11F1A[4]; // THB: fourth line uses the existing padding
     /* 0x11F22 */ u8 msgMode;
     /* 0x11F23 */ UNK_TYPE1 unk11F23;
     /* 0x11F24 */ union {

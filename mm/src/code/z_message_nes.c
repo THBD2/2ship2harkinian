@@ -1,4 +1,6 @@
 #include "global.h"
+#include "thb_vi.h"
+#include "thb_name.h"
 #include "message_data_fmt_nes.h"
 #include "message_data_static.h"
 #include "assets/interface/message_texture_static/message_texture_static.h"
@@ -17,6 +19,95 @@ f32 sNESFontWidths[160] = {
     13.0f, 13.0f, 10.0f, 10.0f, 10.0f, 10.0f, 9.0f,  8.0f,  8.0f,  8.0f,  8.0f,  8.0f,  9.0f,  9.0f,  9.0f,  9.0f,
     4.0f,  4.0f,  4.0f,  4.0f,  8.0f,  9.0f,  9.0f,  9.0f,  9.0f,  8.0f,  8.0f,  8.0f,  8.0f,  8.0f,  11.0f, 6.0f,
     14.0f, 14.0f, 14.0f, 14.0f, 14.0f, 14.0f, 14.0f, 14.0f, 14.0f, 14.0f, 14.0f, 14.0f, 14.0f, 14.0f, 14.0f, 14.0f,
+};
+
+// THB: a tall glyph is drawn by ID, so it consumes no 16x16 cache slot.
+static u8 sThbIds[2][200];
+
+static s16 ThbPutLabel(PlayState* play, const u16* label, s16 pos, s32* offset, f32* width) {
+    MessageContext* ctx = &play->msgCtx;
+    Font* font = &ctx->font;
+    while (*label && (u32)pos < sizeof(ctx->decodedBuffer.schar) - 1 && (u32)pos < ARRAY_COUNT(sThbIds[0])) {
+        u16 c = *label++;
+        if (c >= 0x100 && c < 0x100 + THB_COUNT) {
+            ctx->decodedBuffer.schar[pos] = (char)THB_ESCAPE;
+            sThbIds[font->unk_11D88][pos] = c - 0x100;
+            *width += ThbVi_Width(c - 0x100) * ctx->textCharScale;
+        } else if (c == ' ') {
+            ctx->decodedBuffer.schar[pos] = ' ';
+            *width += 6.0f;
+        } else if (c >= 0x20 && c <= 0xBB &&
+                   (u32)*offset <= sizeof(font->charBuf[0]) - FONT_CHAR_TEX_SIZE) {
+            ctx->decodedBuffer.schar[pos] = (char)c;
+            Font_LoadCharNES(play, c, *offset);
+            *offset += FONT_CHAR_TEX_SIZE;
+            *width += sNESFontWidths[c - ' '] * ctx->textCharScale;
+        } else {
+            break;
+        }
+        pos++;
+    }
+    return pos - 1;
+}
+
+static s16 Thb_LoadPlayerName(PlayState* play, const char* name, s16 pos, s32* offset, f32* width) {
+    s16 len = 8;
+    while (len > 0 && (u8)name[len - 1] == THB_NAME_SPACE) len--;
+    for (s16 i = 0; i < len && (u32)pos < ARRAY_COUNT(sThbIds[0]); i++) {
+        u16 label[] = { Thb_NameCode(Thb_DisplayKey((u8)name[i])), 0 };
+        s16 next = ThbPutLabel(play, label, pos, offset, width) + 1;
+        if (next == pos) break;
+        pos = next;
+    }
+    return pos - 1;
+}
+
+static const u16 sThbRupee[] = { ' ', 'R', 'u', 'p', 'e', 'e', 0 };
+static const u16 sThbHours[] = { ' ', 'g', 'i', 0x122, 0 };
+
+static const u16 sThbWarpNames[OWL_WARP_MAX][18] = {
+    /* Great Bay Coast */
+    { 'B', 0x122, ' ', 'b', 'i', 0x113, 'n', ' ', 'G', 'r', 'e', 'a', 't', ' ', 'B', 'a', 'y', 0 },
+    /* Zora Cape */
+    { 'M', 0x128, 'i', ' ', 'Z', 'o', 'r', 'a', 0 },
+    /* Snowhead */
+    { 'S', 'n', 'o', 'w', 'h', 'e', 'a', 'd', 0 },
+    /* Mountain Village */
+    { 'L', 0x097, 'n', 'g', ' ', 'm', 'i', 0x111, 'n', ' ', 'n', 0x0AA, 'i', 0 },
+    /* Clock Town */
+    { 'C', 'l', 'o', 'c', 'k', ' ', 'T', 'o', 'w', 'n', 0 },
+    /* Milk Road */
+    { 0x16B, 0x12A, 0x122, 'n', 'g', ' ', 'S', 0x12E, 'a', 0 },
+    /* Woodfall */
+    { 'W', 'o', 'o', 'd', 'f', 'a', 'l', 'l', 0 },
+    /* Southern Swamp */
+    { 0x16B, 0x109, 'm', ' ', 'l', 0x109, 'y', ' ', 'p', 'h', 0x0A1, 'a', ' ', 'n', 'a', 'm', 0 },
+    /* Ikana Canyon */
+    { 'H', 0x10E, 'm', ' ', 'n', 0x0AA, 'i', ' ', 'I', 'k', 'a', 'n', 'a', 0 },
+    /* Stone Tower */
+    { 'T', 'h', 0x098, 'p', ' ', 0x16B, 0x098, 0 },
+    /* Entrance */
+    { 'L', 0x11D, 'i', ' ', 'v', 0x097, 'o', 0 },
+};
+
+static const u16 sThbTimeSpeed[][6] = {
+    /* Nhanh */
+    { 'N', 'h', 'a', 'n', 'h', 0 },
+    /* ---- */
+    { '-', '-', '-', '-', 0 },
+    /* Slow */
+    { 'C', 'h', 0x10D, 'm', 0 },
+};
+
+static const u16 sThbMaskNames[][11] = {
+    /* RED */
+    { 0x16B, 0x14F, 0 },
+    /* BLUE */
+    { 'X', 'A', 'N', 'H', ' ', 'D', 0x160, 0x157, 'N', 'G', 0 },
+    /* YELLOW */
+    { 'V', 0x080, 'N', 'G', 0 },
+    /* GREEN */
+    { 'X', 'A', 'N', 'H', ' ', 'L', 0x081, 0 },
 };
 
 void Message_FindMessageNES(PlayState* play, u16 textId) {
@@ -49,6 +140,7 @@ void Message_FindMessageNES(PlayState* play, u16 textId) {
     foundSegment = msgEntry->segment;
     msgEntry++;
     nextSegment = msgEntry->segment;
+    font->messageStart = (uintptr_t)msgCtx->messageTableNES;
     // #region 2S2H [Port] This seems to be a fallback if the message isn't found it just
     // returns the first message, we still don't need to change the messageStart and messageEnd
     // font->messageStart = foundSegment - segment;
@@ -70,6 +162,10 @@ void Message_LoadCharNES(PlayState* play, u8 codePointIndex, s32* offset, f32* a
 }
 
 void Message_LoadPluralRupeesNES(PlayState* play, s16* decodedBufPos, s32* offset, f32* arg3) {
+    if (ThbVi_Enabled()) {
+        *decodedBufPos = ThbPutLabel(play, sThbRupee, *decodedBufPos, offset, arg3);
+        return;
+    }
     MessageContext* msgCtx = &play->msgCtx;
     s16 p = *decodedBufPos;
     s32 o = *offset;
@@ -127,6 +223,10 @@ u8 sRupeesTextLength[LANGUAGE_MAX - 1] = {
 };
 
 void Message_LoadLocalizedRupeesNES(PlayState* play, s16* decodedBufPos, s32* offset, f32* arg3) {
+    if (ThbVi_Enabled()) {
+        *decodedBufPos = ThbPutLabel(play, sThbRupee, *decodedBufPos, offset, arg3);
+        return;
+    }
     MessageContext* msgCtx = &play->msgCtx;
     s16 p = *decodedBufPos;
     s32 o = *offset;
@@ -151,6 +251,10 @@ void Message_LoadLocalizedRupeesNES(PlayState* play, s16* decodedBufPos, s32* of
 }
 
 void Message_LoadRupeesNES(PlayState* play, s16* decodedBufPos, s32* offset, f32* arg3, s16 singular) {
+    if (ThbVi_Enabled()) {
+        *decodedBufPos = ThbPutLabel(play, sThbRupee, *decodedBufPos, offset, arg3);
+        return;
+    }
     MessageContext* msgCtx = &play->msgCtx;
     s16 p = *decodedBufPos;
     s32 o = *offset;
@@ -299,6 +403,13 @@ void Message_LoadOwlWarpTextNES(PlayState* play, s32* offset, f32* arg2, s16* de
         owlWarpId = OWL_WARP_ENTRANCE;
     } else {
         owlWarpId = play->pauseCtx.cursorPoint[PAUSE_WORLD_MAP];
+    }
+    if ((u32)owlWarpId >= OWL_WARP_MAX) {
+        owlWarpId = OWL_WARP_ENTRANCE;
+    }
+    if (ThbVi_Enabled()) {
+        *decodedBufPos = ThbPutLabel(play, sThbWarpNames[owlWarpId], p, offset, arg2);
+        return;
     }
     stringLimit = sOwlWarpTextLengthENG[owlWarpId];
 
@@ -467,6 +578,15 @@ void Message_DrawTextNES(PlayState* play, Gfx** gfxP, u16 textDrawPos) {
         character = msgCtx->decodedBuffer.schar[i];
 
         switch ((u8)character) {
+            case THB_ESCAPE: {
+                u8 id = sThbIds[font->unk_11D88][i];
+                if ((msgCtx->msgMode < MSGMODE_OWL_SAVE_0) || (i < msgCtx->decodedTextLen - 6) ||
+                    (i >= msgCtx->decodedTextLen - 4)) {
+                    ThbVi_Draw(play, id, &gfx);
+                }
+                msgCtx->textPosX += (s32)(ThbVi_Width(id) * msgCtx->textCharScale);
+                break;
+            }
             case MESSAGE_COLOR_DEFAULT:
                 if (play->pauseCtx.bombersNotebookOpen || (msgCtx->textBoxType == TEXTBOX_TYPE_D)) {
                     msgCtx->textColorR = msgCtx->textColorG = msgCtx->textColorB = 0;
@@ -557,7 +677,9 @@ void Message_DrawTextNES(PlayState* play, Gfx** gfxP, u16 textDrawPos) {
                 msgCtx->textPosY += msgCtx->unk11FFC;
                 // fallthrough
             case MESSAGE_CARRIAGE_RETURN:
-                sp130++;
+                if (sp130 < 3) {
+                    sp130++;
+                }
 
                 msgCtx->textPosX = msgCtx->unk11F1A[sp130] + msgCtx->unk11FF8;
                 if (msgCtx->choiceNum == 1) {
@@ -1052,9 +1174,7 @@ void Message_DecodeNES(PlayState* play) {
     s16 index;
     s16 spA8[8];
     f32 spA4;
-    u8* fontBuf;
     s16 playerNameLen;
-    s16 var_v1_3;
     u8 curChar;
 
     numLines = 0;
@@ -1134,40 +1254,8 @@ void Message_DecodeNES(PlayState* play) {
             msgCtx->unk120CC = msgCtx->unk120D2;
             break;
         } else if (curChar == MESSAGE_NAME) {
-            // Substitute the player name control character for the file's player name.
-            for (playerNameLen = ARRAY_COUNT(gSaveContext.save.saveInfo.playerData.playerName); playerNameLen > 0;
-                 playerNameLen--) {
-                if (gSaveContext.save.saveInfo.playerData.playerName[playerNameLen - 1] != 0x3E) {
-                    break;
-                }
-            }
-
-            for (i = 0; i < playerNameLen; i++) {
-                curChar = gSaveContext.save.saveInfo.playerData.playerName[i];
-                if (curChar == 0x3E) {
-                    curChar = ' ';
-                } else if (curChar == 0x40) {
-                    curChar = '.';
-                } else if (curChar == 0x3F) {
-                    curChar = '-';
-                } else if (curChar < 0xA) {
-                    curChar += 0;
-                    curChar = '0' + curChar;
-                } else if (curChar < 0x24) {
-                    curChar += 0;
-                    curChar = 'A' - 10 + curChar;
-                } else if (curChar < 0x3E) {
-                    curChar += 0;
-                    curChar = 'a' - 36 + curChar;
-                }
-                if (curChar != ' ') {
-                    Font_LoadCharNES(play, curChar, charTexIndex);
-                    charTexIndex += FONT_CHAR_TEX_SIZE;
-                }
-                msgCtx->decodedBuffer.schar[decodedBufPos] = curChar;
-                decodedBufPos++;
-            }
-            decodedBufPos--;
+            decodedBufPos = Thb_LoadPlayerName(play, gSaveContext.save.saveInfo.playerData.playerName,
+                                               decodedBufPos, &charTexIndex, &spA4);
         } else if (curChar == MESSAGE_BACKGROUND) {
             // #region 2S2H [Port]
             // DmaMgr_SendRequest0(msgCtx->textboxSegment + 0x1000, SEGMENT_ROM_START(message_texture_static), 0x900);
@@ -1381,31 +1469,35 @@ void Message_DecodeNES(PlayState* play) {
                 }
             }
 
-            if ((gSaveContext.save.saveInfo.inventory.strayFairies[(void)0, gSaveContext.dungeonSceneSharedIndex] ==
-                 1) ||
-                (gSaveContext.save.saveInfo.inventory.strayFairies[(void)0, gSaveContext.dungeonSceneSharedIndex] ==
-                 21)) {
-                Message_LoadCharNES(play, 's', &charTexIndex, &spA4, decodedBufPos);
-                decodedBufPos++;
-                Message_LoadCharNES(play, 't', &charTexIndex, &spA4, decodedBufPos);
-            } else if ((gSaveContext.save.saveInfo.inventory
-                            .strayFairies[(void)0, gSaveContext.dungeonSceneSharedIndex] == 2) ||
-                       (gSaveContext.save.saveInfo.inventory
-                            .strayFairies[(void)0, gSaveContext.dungeonSceneSharedIndex] == 22)) {
-                Message_LoadCharNES(play, 'n', &charTexIndex, &spA4, decodedBufPos);
-                decodedBufPos++;
-                Message_LoadCharNES(play, 'd', &charTexIndex, &spA4, decodedBufPos);
-            } else if ((gSaveContext.save.saveInfo.inventory
-                            .strayFairies[(void)0, gSaveContext.dungeonSceneSharedIndex] == 3) ||
-                       (gSaveContext.save.saveInfo.inventory
-                            .strayFairies[(void)0, gSaveContext.dungeonSceneSharedIndex] == 23)) {
-                Message_LoadCharNES(play, 'r', &charTexIndex, &spA4, decodedBufPos);
-                decodedBufPos++;
-                Message_LoadCharNES(play, 'd', &charTexIndex, &spA4, decodedBufPos);
+            if (ThbVi_Enabled()) {
+                decodedBufPos--;
             } else {
-                Message_LoadCharNES(play, 't', &charTexIndex, &spA4, decodedBufPos);
-                decodedBufPos++;
-                Message_LoadCharNES(play, 'h', &charTexIndex, &spA4, decodedBufPos);
+                if ((gSaveContext.save.saveInfo.inventory.strayFairies[(void)0, gSaveContext.dungeonSceneSharedIndex] ==
+                     1) ||
+                    (gSaveContext.save.saveInfo.inventory.strayFairies[(void)0, gSaveContext.dungeonSceneSharedIndex] ==
+                     21)) {
+                    Message_LoadCharNES(play, 's', &charTexIndex, &spA4, decodedBufPos);
+                    decodedBufPos++;
+                    Message_LoadCharNES(play, 't', &charTexIndex, &spA4, decodedBufPos);
+                } else if ((gSaveContext.save.saveInfo.inventory
+                                .strayFairies[(void)0, gSaveContext.dungeonSceneSharedIndex] == 2) ||
+                           (gSaveContext.save.saveInfo.inventory
+                                .strayFairies[(void)0, gSaveContext.dungeonSceneSharedIndex] == 22)) {
+                    Message_LoadCharNES(play, 'n', &charTexIndex, &spA4, decodedBufPos);
+                    decodedBufPos++;
+                    Message_LoadCharNES(play, 'd', &charTexIndex, &spA4, decodedBufPos);
+                } else if ((gSaveContext.save.saveInfo.inventory
+                                .strayFairies[(void)0, gSaveContext.dungeonSceneSharedIndex] == 3) ||
+                           (gSaveContext.save.saveInfo.inventory
+                                .strayFairies[(void)0, gSaveContext.dungeonSceneSharedIndex] == 23)) {
+                    Message_LoadCharNES(play, 'r', &charTexIndex, &spA4, decodedBufPos);
+                    decodedBufPos++;
+                    Message_LoadCharNES(play, 'd', &charTexIndex, &spA4, decodedBufPos);
+                } else {
+                    Message_LoadCharNES(play, 't', &charTexIndex, &spA4, decodedBufPos);
+                    decodedBufPos++;
+                    Message_LoadCharNES(play, 'h', &charTexIndex, &spA4, decodedBufPos);
+                }
             }
         } else if (curChar == MESSAGE_TOKENS) {
             digits[0] = digits[1] = 0;
@@ -1431,25 +1523,29 @@ void Message_DecodeNES(PlayState* play) {
                 }
             }
 
-            if ((Inventory_GetSkullTokenCount(play->sceneId) == 1) ||
-                (Inventory_GetSkullTokenCount(play->sceneId) == 21)) {
-                Message_LoadCharNES(play, 's', &charTexIndex, &spA4, decodedBufPos);
-                decodedBufPos++;
-                Message_LoadCharNES(play, 't', &charTexIndex, &spA4, decodedBufPos);
-            } else if ((Inventory_GetSkullTokenCount(play->sceneId) == 2) ||
-                       (Inventory_GetSkullTokenCount(play->sceneId) == 22)) {
-                Message_LoadCharNES(play, 'n', &charTexIndex, &spA4, decodedBufPos);
-                decodedBufPos++;
-                Message_LoadCharNES(play, 'd', &charTexIndex, &spA4, decodedBufPos);
-            } else if ((Inventory_GetSkullTokenCount(play->sceneId) == 3) ||
-                       (Inventory_GetSkullTokenCount(play->sceneId) == 23)) {
-                Message_LoadCharNES(play, 'r', &charTexIndex, &spA4, decodedBufPos);
-                decodedBufPos++;
-                Message_LoadCharNES(play, 'd', &charTexIndex, &spA4, decodedBufPos);
+            if (ThbVi_Enabled()) {
+                decodedBufPos--;
             } else {
-                Message_LoadCharNES(play, 't', &charTexIndex, &spA4, decodedBufPos);
-                decodedBufPos++;
-                Message_LoadCharNES(play, 'h', &charTexIndex, &spA4, decodedBufPos);
+                if ((Inventory_GetSkullTokenCount(play->sceneId) == 1) ||
+                    (Inventory_GetSkullTokenCount(play->sceneId) == 21)) {
+                    Message_LoadCharNES(play, 's', &charTexIndex, &spA4, decodedBufPos);
+                    decodedBufPos++;
+                    Message_LoadCharNES(play, 't', &charTexIndex, &spA4, decodedBufPos);
+                } else if ((Inventory_GetSkullTokenCount(play->sceneId) == 2) ||
+                           (Inventory_GetSkullTokenCount(play->sceneId) == 22)) {
+                    Message_LoadCharNES(play, 'n', &charTexIndex, &spA4, decodedBufPos);
+                    decodedBufPos++;
+                    Message_LoadCharNES(play, 'd', &charTexIndex, &spA4, decodedBufPos);
+                } else if ((Inventory_GetSkullTokenCount(play->sceneId) == 3) ||
+                           (Inventory_GetSkullTokenCount(play->sceneId) == 23)) {
+                    Message_LoadCharNES(play, 'r', &charTexIndex, &spA4, decodedBufPos);
+                    decodedBufPos++;
+                    Message_LoadCharNES(play, 'd', &charTexIndex, &spA4, decodedBufPos);
+                } else {
+                    Message_LoadCharNES(play, 't', &charTexIndex, &spA4, decodedBufPos);
+                    decodedBufPos++;
+                    Message_LoadCharNES(play, 'h', &charTexIndex, &spA4, decodedBufPos);
+                }
             }
         } else if (curChar == MESSAGE_POINTS_TENS) {
             digits[0] = 0;
@@ -1535,13 +1631,17 @@ void Message_DecodeNES(PlayState* play) {
                 index = 2;
             }
 
-            for (i = 0; i < 4; i++, decodedBufPos++) {
-                msgCtx->decodedBuffer.schar[decodedBufPos] = sTimeSpeedTextENG[index][i];
-                Font_LoadCharNES(play, sTimeSpeedTextENG[index][i], charTexIndex);
-                charTexIndex += FONT_CHAR_TEX_SIZE;
+            if (ThbVi_Enabled()) {
+                decodedBufPos = ThbPutLabel(play, sThbTimeSpeed[index], decodedBufPos, &charTexIndex, &spA4);
+            } else {
+                for (i = 0; i < 4; i++, decodedBufPos++) {
+                    msgCtx->decodedBuffer.schar[decodedBufPos] = sTimeSpeedTextENG[index][i];
+                    Font_LoadCharNES(play, sTimeSpeedTextENG[index][i], charTexIndex);
+                    charTexIndex += FONT_CHAR_TEX_SIZE;
+                }
+                decodedBufPos--;
+                spA4 += 3.0f * (16.0f * msgCtx->textCharScale);
             }
-            decodedBufPos--;
-            spA4 += 3.0f * (16.0f * msgCtx->textCharScale);
             msgCtx->choiceIndex = index;
         } else if (curChar == MESSAGE_OWL_WARP) {
             Message_LoadOwlWarpTextNES(play, &charTexIndex, &spA4, &decodedBufPos);
@@ -1564,8 +1664,11 @@ void Message_DecodeNES(PlayState* play) {
             decodedBufPos--;
         } else if (curChar == MESSAGE_SPIDER_HOUSE_MASK_CODE) {
             for (i = 0; i < ARRAY_COUNT(gSaveContext.save.saveInfo.spiderHouseMaskOrder); i++) {
-                msgCtx->decodedBuffer.schar[decodedBufPos] =
-                    sMaskCodeColorCmdENG[((void)0, gSaveContext.save.saveInfo.spiderHouseMaskOrder[i])];
+                index = gSaveContext.save.saveInfo.spiderHouseMaskOrder[i];
+                if ((u32)index >= ARRAY_COUNT(sMaskCodeColorCmdENG)) {
+                    index = 0;
+                }
+                msgCtx->decodedBuffer.schar[decodedBufPos] = sMaskCodeColorCmdENG[index];
                 decodedBufPos++;
                 Message_LoadCharNES(play, i + '1', &charTexIndex, &spA4, decodedBufPos);
                 decodedBufPos++;
@@ -1600,6 +1703,8 @@ void Message_DecodeNES(PlayState* play) {
                     spA4 += 16.0f * msgCtx->textCharScale;
                 }
             }
+            // The common decoder tail advances once more after the last digit.
+            decodedBufPos--;
         } else if (curChar == MESSAGE_POINTS_BOAT_ARCHERY) {
             digits[0] = digits[1] = digits[2] = 0;
             digits[3] = gSaveContext.minigameScore;
@@ -1701,19 +1806,19 @@ void Message_DecodeNES(PlayState* play) {
             }
             decodedBufPos--;
         } else if ((curChar >= MESSAGE_SPIDER_HOUSE_MASK_CODE_1) && (curChar <= MESSAGE_SPIDER_HOUSE_MASK_CODE_6)) {
-            msgCtx->decodedBuffer.schar[decodedBufPos++] = sMaskCodeColorCmdENG[(
-                (void)0,
-                gSaveContext.save.saveInfo.spiderHouseMaskOrder[(s16)(curChar - MESSAGE_SPIDER_HOUSE_MASK_CODE_1)])];
-            index = sMaskCodeTextLengthENG[((void)0, gSaveContext.save.saveInfo.spiderHouseMaskOrder[(
-                                                         s16)(curChar - MESSAGE_SPIDER_HOUSE_MASK_CODE_1)])];
-            for (playerNameLen = 0; playerNameLen < index; playerNameLen++, decodedBufPos++) {
-                Message_LoadCharNES(
-                    play,
-                    sMaskCodeTextENG[((void)0, gSaveContext.save.saveInfo.spiderHouseMaskOrder[(
-                                                   s16)(curChar - MESSAGE_SPIDER_HOUSE_MASK_CODE_1)])][playerNameLen],
-                    &charTexIndex, &spA4, decodedBufPos);
+            index = gSaveContext.save.saveInfo.spiderHouseMaskOrder[curChar - MESSAGE_SPIDER_HOUSE_MASK_CODE_1];
+            if ((u32)index >= ARRAY_COUNT(sMaskCodeColorCmdENG)) {
+                index = 0;
             }
-
+            msgCtx->decodedBuffer.schar[decodedBufPos++] = sMaskCodeColorCmdENG[index];
+            if (ThbVi_Enabled()) {
+                decodedBufPos = ThbPutLabel(play, sThbMaskNames[index], decodedBufPos, &charTexIndex, &spA4) + 1;
+            } else {
+                for (playerNameLen = 0; playerNameLen < sMaskCodeTextLengthENG[index]; playerNameLen++, decodedBufPos++) {
+                    Message_LoadCharNES(play, sMaskCodeTextENG[index][playerNameLen], &charTexIndex, &spA4,
+                                        decodedBufPos);
+                }
+            }
             msgCtx->decodedBuffer.schar[decodedBufPos] = 0;
         } else if (curChar == MESSAGE_HOURS_UNTIL_MOON_CRASH) {
             if (GameInteractor_Should(VB_TIME_UNTIL_MOON_CRASH_CALCULATION, true, &timeToMoonCrash)) {
@@ -1737,18 +1842,22 @@ void Message_DecodeNES(PlayState* play) {
                     decodedBufPos++;
                 }
             }
-            msgCtx->decodedBuffer.schar[decodedBufPos] = ' ';
-            decodedBufPos++;
-            Message_LoadCharNES(play, 'h', &charTexIndex, &spA4, decodedBufPos);
-            decodedBufPos++;
-            Message_LoadCharNES(play, 'o', &charTexIndex, &spA4, decodedBufPos);
-            decodedBufPos++;
-            Message_LoadCharNES(play, 'u', &charTexIndex, &spA4, decodedBufPos);
-            decodedBufPos++;
-            Message_LoadCharNES(play, 'r', &charTexIndex, &spA4, decodedBufPos);
-            if ((digits[0] != 0) || (digits[1] != 1)) {
+            if (ThbVi_Enabled()) {
+                decodedBufPos = ThbPutLabel(play, sThbHours, decodedBufPos, &charTexIndex, &spA4);
+            } else {
+                msgCtx->decodedBuffer.schar[decodedBufPos] = ' ';
                 decodedBufPos++;
-                Message_LoadCharNES(play, 's', &charTexIndex, &spA4, decodedBufPos);
+                Message_LoadCharNES(play, 'h', &charTexIndex, &spA4, decodedBufPos);
+                decodedBufPos++;
+                Message_LoadCharNES(play, 'o', &charTexIndex, &spA4, decodedBufPos);
+                decodedBufPos++;
+                Message_LoadCharNES(play, 'u', &charTexIndex, &spA4, decodedBufPos);
+                decodedBufPos++;
+                Message_LoadCharNES(play, 'r', &charTexIndex, &spA4, decodedBufPos);
+                if ((digits[0] != 0) || (digits[1] != 1)) {
+                    decodedBufPos++;
+                    Message_LoadCharNES(play, 's', &charTexIndex, &spA4, decodedBufPos);
+                }
             }
         } else if (curChar == MESSAGE_TIME_UNTIL_NEW_DAY) {
             Message_LoadTimeNES(play, curChar, &charTexIndex, &spA4, &decodedBufPos);
@@ -1897,28 +2006,8 @@ void Message_DecodeNES(PlayState* play) {
         } else if ((curChar == MESSAGE_DEKU_PLAYGROUND_NAME_DAY_1) || (curChar == MESSAGE_DEKU_PLAYGROUND_NAME_DAY_2) ||
                    (curChar == MESSAGE_DEKU_PLAYGROUND_NAME_DAY_3)) {
             index = curChar - MESSAGE_DEKU_PLAYGROUND_NAME_DAY_1;
-            for (playerNameLen = 8; playerNameLen > 0; playerNameLen--) {
-                if (((void)0,
-                     gSaveContext.save.saveInfo.inventory.dekuPlaygroundPlayerName[index][playerNameLen - 1]) != 0x3E) {
-                    break;
-                }
-            }
-
-            for (i = 0; i < playerNameLen; i++) {
-                curChar = ((void)0, gSaveContext.save.saveInfo.inventory.dekuPlaygroundPlayerName[index][i]);
-                msgCtx->decodedBuffer.schar[decodedBufPos + i] = 0xFD;
-                fontBuf = &font->fontBuf[(curChar & 0xFFFF) * FONT_CHAR_TEX_SIZE];
-
-                for (var_v1_3 = 0; var_v1_3 < FONT_CHAR_TEX_SIZE; var_v1_3 += 4) {
-                    font->charBuf[font->unk_11D88][charTexIndex + var_v1_3 + 0] = fontBuf[var_v1_3 + 0];
-                    font->charBuf[font->unk_11D88][charTexIndex + var_v1_3 + 1] = fontBuf[var_v1_3 + 1];
-                    font->charBuf[font->unk_11D88][charTexIndex + var_v1_3 + 2] = fontBuf[var_v1_3 + 2];
-                    font->charBuf[font->unk_11D88][charTexIndex + var_v1_3 + 3] = fontBuf[var_v1_3 + 3];
-                }
-                charTexIndex += FONT_CHAR_TEX_SIZE;
-            }
-            decodedBufPos += playerNameLen - 1;
-            spA4 += playerNameLen * (16.0f * msgCtx->textCharScale);
+            decodedBufPos = Thb_LoadPlayerName(play, gSaveContext.save.saveInfo.inventory.dekuPlaygroundPlayerName[index],
+                                               decodedBufPos, &charTexIndex, &spA4);
         } else if (curChar == MESSAGE_HS_BOAT_ARCHERY) {
             digits[0] = digits[1] = digits[2] = 0;
             digits[3] = HS_GET_BOAT_ARCHERY_HIGH_SCORE();
@@ -1962,7 +2051,9 @@ void Message_DecodeNES(PlayState* play) {
             if (msgCtx->unk11F18 != 0) {
                 msgCtx->unk11F1A[spC6] = ((msgCtx->textCharScale * 16.0f * 16.0f) - spA4) * 0.5f;
             }
-            spC6++;
+            if (spC6 < 3) {
+                spC6++;
+            }
             spA4 = 0.0f;
             if (curChar == MESSAGE_NEWLINE) {
                 numLines++;
@@ -1990,6 +2081,18 @@ void Message_DecodeNES(PlayState* play) {
         } else if (curChar == MESSAGE_DELAY) {
             msgCtx->decodedBuffer.schar[++decodedBufPos] = font->msgBuf.schar[++msgCtx->msgBufPos];
             msgCtx->decodedBuffer.schar[++decodedBufPos] = font->msgBuf.schar[++msgCtx->msgBufPos];
+        } else if (curChar == THB_ESCAPE) {
+            // Only interpret escapes at opcode boundaries. ID zero is valid.
+            u8 id = 0;
+            if (msgCtx->msgBufPos + 1 < msgCtx->msgLength &&
+                msgCtx->msgBufPos + 1 < (s32)sizeof(font->msgBuf.schar)) {
+                id = font->msgBuf.schar[++msgCtx->msgBufPos];
+            }
+            if (id >= THB_COUNT) {
+                id = 0;
+            }
+            sThbIds[font->unk_11D88][decodedBufPos] = id;
+            spA4 += ThbVi_Width(id) * msgCtx->textCharScale;
         } else if ((curChar != ' ') && (curChar >= 9)) {
             Font_LoadCharNES(play, curChar, charTexIndex);
             charTexIndex += FONT_CHAR_TEX_SIZE;
