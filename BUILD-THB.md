@@ -1,6 +1,6 @@
 # THB RC1 trên Windows UCRT64
 
-Bản thử nghiệm dùng checkout 2Ship hiện tại. Mốc trước khi tách module là `e4aca91` trên nhánh `thb/rc1-cleanup`. Bản này cần ZAPDTR có thay đổi MinGW (commit cục bộ `866e1b8`). Repo chính vẫn trỏ về `ee3397a`, nên clone mới chưa tự lấy được bản ZAPDTR đã sửa. Giữ nguyên checkout ZAPDTR hiện có khi thử.
+Nhánh `thb/refactor-01` dùng ZAPDTR tại commit `866e1b8` để hỗ trợ MinGW. Khi clone, thêm `--recurse-submodules` để lấy đúng bản này. Cần chuẩn bị riêng ba gói Việt hóa O2R.
 
 ## Build
 
@@ -22,6 +22,8 @@ Script ưu tiên `--msys2`, biến môi trường `THB_MSYS2`, UCRT64 trong PATH
 Kết quả ở `..\build-thb-refactor\mm`. Lần đầu dùng thư mục mới, các lần sau dùng lại cache. Cấu hình Release vẫn tắt PCH. Hai bước chỉnh cờ linker Ninja từ bộ RC1 vẫn được giữ trong `ninja_compat.py`. Chúng chỉ sửa file sinh ra bên trong thư mục build thử. Script kiểm tra sự tồn tại của `2ship.exe` và `2ship.o2r`.
 
 ## Kiểm tra trong game
+
+Bản RC1 đã được thử với OpenGL. Nếu dùng thư mục chạy mới, kiểm tra ba gói THB trong menu Mods, bật Alternate Assets và khởi động lại game. DirectX 11 từng gặp lỗi crash khi thử trên Windows.
 
 Dùng thư mục chạy riêng, giữ bản RC1 cũ và save gốc làm đối chứng. Chuẩn bị các DLL cần thiết và bản sao `mm.o2r` của bạn theo cách đã dùng với RC1. Script không sao chép game, mod, cấu hình hoặc save. Chép ba gói THB Text, UI và UI Extra vào thư mục `mods` của bản thử. Kiểm tra hội thoại có dấu, đặt tên, cảnh báo lưu ở tượng cú, credits và thoát game. Thử lại với thư mục mods trống để kiểm tra hội thoại gốc.
 
