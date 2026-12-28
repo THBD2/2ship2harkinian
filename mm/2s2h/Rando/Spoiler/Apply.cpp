@@ -1,4 +1,5 @@
 #include "Spoiler.h"
+#include <spdlog/spdlog.h>
 #include "Rando/Rando.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "ShipUtils.h"

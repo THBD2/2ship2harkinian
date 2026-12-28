@@ -1,3 +1,5 @@
+#include <libultraship/bridge/consolevariablebridge.h>
+#include "variables.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "2s2h/ShipInit.hpp"
 

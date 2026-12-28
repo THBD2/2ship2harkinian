@@ -1,4 +1,5 @@
 #include "MiscBehavior.h"
+#include <ship/window/gui/GuiWindow.h>
 #include "Enhancements/FrameInterpolation/FrameInterpolation.h"
 #include "2s2h_assets.h"
 #include "2s2h/BenGui/CosmeticEditor.h"

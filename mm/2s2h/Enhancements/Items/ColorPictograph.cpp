@@ -1,4 +1,6 @@
 #include <libultraship/bridge/consolevariablebridge.h>
+#include <ship/Context.h>
+#include "functions.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "2s2h/ShipInit.hpp"
 #include "2s2h/Enhancements/FrameInterpolation/FrameInterpolation.h"

@@ -7,8 +7,12 @@
 
 #include "FrameInterpolation.h"
 #include "2s2h/BenPort.h"
+
+// THB V8: both matrix implementations are compiled as C.
+extern "C" {
 #include <sys_matrix.h>
 #include <z64skin_matrix.h>
+}
 
 /*
 Frame interpolation.

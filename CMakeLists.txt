@@ -94,7 +94,15 @@ endif()
 ################################################################################
 # VCPKG dependencies for Windows
 ################################################################################
-if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
+if(MINGW)
+    # Use one UCRT64 prefix throughout. The Windows vcpkg triplet targets MSVC.
+    include(FetchContent)
+    find_package(PkgConfig REQUIRED)
+    set(CMAKE_C_STANDARD 17)
+    set(CMAKE_C_EXTENSIONS ON)
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-Wa,-mbig-obj>")
+    add_compile_definitions(NOMINMAX)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Windows")
 include(CMake/automate-vcpkg.cmake)
 
 if ("${CMAKE_VS_PLATFORM_NAME}" STREQUAL "Win32")

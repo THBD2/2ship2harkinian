@@ -1,4 +1,6 @@
 #include <libultraship/bridge/consolevariablebridge.h>
+#include "2s2h/GameInteractor/GameInteractor.h"
+#include "macros.h"
 #include "2s2h/ShipInit.hpp"
 #include "SavingEnhancements.h"
 

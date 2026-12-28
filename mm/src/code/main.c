@@ -2,6 +2,9 @@
 #include <Windows.h>
 #include <stdio.h>
 #include <locale.h>
+#if defined(__MINGW32__) && defined(SDL_MAIN_HANDLED)
+#include <SDL2/SDL_main.h>
+#endif
 #endif
 
 #include "audiomgr.h"
@@ -72,6 +75,10 @@ int SDL_main(int argc, char* argv[] /* void* arg*/) {
     setlocale(LC_ALL, ".UTF8");
 #endif // _WIN32
 
+#if defined(__MINGW32__) && defined(SDL_MAIN_HANDLED)
+    /* THB_NATIVE_MAIN_V4: the MinGW build uses the normal C main(). */
+    SDL_SetMainReady();
+#endif
     InitOTR(argc, argv);
     CrashHandlerRegisterCallback(CrashHandler_PrintExt);
     Heaps_Alloc();

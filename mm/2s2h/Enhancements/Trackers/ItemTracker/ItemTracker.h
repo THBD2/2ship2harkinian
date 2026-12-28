@@ -1,3 +1,6 @@
+#include <libultraship/libultra/types.h>
+#include <string>
+#include <utility>
 #include <vector>
 #include <imgui.h>
 #include "ship/window/gui/GuiWindow.h"

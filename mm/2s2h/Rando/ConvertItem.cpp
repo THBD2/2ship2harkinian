@@ -1,3 +1,4 @@
+#include <libultraship/bridge/consolevariablebridge.h>
 #include "Rando/Rando.h"
 #include "Rando/ActorBehavior/Souls.h"
 #include "Rando/MiscBehavior/ClockShuffle.h"

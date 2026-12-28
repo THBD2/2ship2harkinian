@@ -1,6 +1,8 @@
 #ifndef RANDO_CLOCK_SHUFFLE_H
 #define RANDO_CLOCK_SHUFFLE_H
 
+#include <libultraship/libultra/types.h>
+#include <string>
 #include "Rando/Types.h"
 
 namespace Rando {

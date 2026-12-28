@@ -1,6 +1,7 @@
 #include "2s2h/resource/importer/CutsceneFactory.h"
 #include "2s2h/resource/type/Cutscene.h"
 
+#include "z64.h"
 extern "C" {
 #include "z64cutscene.h"
 }

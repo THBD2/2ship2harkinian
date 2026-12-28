@@ -1,3 +1,4 @@
+#include <libultraship/bridge/consolevariablebridge.h>
 #include "MiscBehavior.h"
 #include "2s2h/CustomMessage/CustomMessage.h"
 

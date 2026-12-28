@@ -1,6 +1,7 @@
 #ifndef RANDO_SPOILER_H
 #define RANDO_SPOILER_H
 
+#include <libultraship/libultra/types.h>
 #include <vector>
 #include <string>
 #include "nlohmann/json.hpp"
